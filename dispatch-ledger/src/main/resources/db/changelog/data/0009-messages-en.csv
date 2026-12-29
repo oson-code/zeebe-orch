@@ -1,0 +1,306 @@
+language_code,namespace,message_key,value
+en,dashboard,d.access.text,People and programs start with no permissions. Give each of them only what they need.
+en,dashboard,d.answer.BPMN_ERROR,BPMN error
+en,dashboard,d.answer.COMPLETE,completed
+en,dashboard,d.answer.FAIL,failed
+en,dashboard,d.audit.subject,Subject
+en,dashboard,d.audit.text,Every change made by a person or a program. Entries can't be edited.
+en,dashboard,d.audit.what,Action
+en,dashboard,d.audit.when,Time
+en,dashboard,d.audit.who,Who
+en,dashboard,d.code.broker,Broker
+en,dashboard,d.code.broker_text,"It carries the jobs to the runtime, which must know its address too."
+en,dashboard,d.code.build,Build
+en,dashboard,d.code.build_log,Build log
+en,dashboard,d.code.create,New code worker
+en,dashboard,d.code.deploy,Deploy
+en,dashboard,d.code.deployed,The version is starting.
+en,dashboard,d.code.hosts,Allowed hosts
+en,dashboard,d.code.hosts_text,The code can call only these. Private addresses are always blocked.
+en,dashboard,d.code.language,Language
+en,dashboard,d.code.latest,Latest version
+en,dashboard,d.code.libraries,Libraries
+en,dashboard,d.code.libraries_text.JAVASCRIPT,"npm packages. Import them in the code by name. Give exact versions, such as 4.1.0."
+en,dashboard,d.code.libraries_text.SCALA,"Maven artifacts, with :: for Scala libraries. Give exact versions, such as 2.13.0."
+en,dashboard,d.code.new_from_this,New version from this one
+en,dashboard,d.code.none,No code workers yet.
+en,dashboard,d.code.not_deployed,Not deployed
+en,dashboard,d.code.permissions,Camunda calls
+en,dashboard,d.code.permissions_text,"Calls to Camunda's API that the code may make, as method and path."
+en,dashboard,d.code.rebuild,Build again
+en,dashboard,d.code.running,Running
+en,dashboard,d.code.save_version,Save as new version
+en,dashboard,d.code.secrets_text,The code reads a secret by the name on the left.
+en,dashboard,d.code.share_question,How many jobs should it get first?
+en,dashboard,d.code.share_text,The other versions keep the rest.
+en,dashboard,d.code.source,Code
+en,dashboard,d.code.start_writing,Start writing
+en,dashboard,d.code.surroundings,What the code may use
+en,dashboard,d.code.text,Workers written here. The orchestrator runs them in a sandbox.
+en,dashboard,d.code.version,Version
+en,dashboard,d.code.worker_count,Workers: {{count}}
+en,dashboard,d.command.COMPLETE,Complete the job
+en,dashboard,d.command.FAIL,Fail the job
+en,dashboard,d.command.HAND_BACK,Hand the job back
+en,dashboard,d.command.RAISE_INCIDENT,Raise an incident
+en,dashboard,d.command.REOPEN,Resolve the incident
+en,dashboard,d.command.THROW_ERROR,Throw a BPMN error
+en,dashboard,d.common.add,Add
+en,dashboard,d.common.all,All
+en,dashboard,d.common.cancel,Cancel
+en,dashboard,d.common.created_by,Created by
+en,dashboard,d.common.delete,Delete
+en,dashboard,d.common.description,Description
+en,dashboard,d.common.edit,Edit
+en,dashboard,d.common.environment,Environment
+en,dashboard,d.common.job_type,Job type
+en,dashboard,d.common.name,Name
+en,dashboard,d.common.no,No
+en,dashboard,d.common.off,Off
+en,dashboard,d.common.on,On
+en,dashboard,d.common.remove,Remove
+en,dashboard,d.common.role,Role
+en,dashboard,d.common.save,Save
+en,dashboard,d.common.state,State
+en,dashboard,d.common.tenant,Tenant
+en,dashboard,d.common.updated,Updated
+en,dashboard,d.common.updated_by,Updated by
+en,dashboard,d.common.value,Value
+en,dashboard,d.common.yes,Yes
+en,dashboard,d.decision.COMPLETE,Complete
+en,dashboard,d.decision.COMPLETE.text,"The work was done. The process continues, and nothing runs again."
+en,dashboard,d.decision.FAIL,Fail
+en,dashboard,d.decision.FAIL.text,The job stays an incident in Operate.
+en,dashboard,d.decision.RERUN,Run again
+en,dashboard,d.decision.RERUN.text,The work was certainly not done.
+en,dashboard,d.decision.choose,Choose what to do.
+en,dashboard,d.decision.done,Decision saved.
+en,dashboard,d.decision.from_late_answer,Filled in from the worker's late answer.
+en,dashboard,d.decision.not_json,"Enter a JSON object, such as {""receipt"": ""r-1""}."
+en,dashboard,d.decision.reason,Reason
+en,dashboard,d.decision.reason_hint,How do you know? This goes into the audit log.
+en,dashboard,d.decision.rerun_warning,"If the work was done after all, it will happen twice. Check the outside system first."
+en,dashboard,d.decision.submit,Confirm
+en,dashboard,d.decision.title,What happened to this job?
+en,dashboard,d.decision.variables,Result variables (JSON)
+en,dashboard,d.drain.LEFT,Signed off
+en,dashboard,d.drain.LOST,Heartbeats stopped
+en,dashboard,d.drain.REQUESTED,Requested by a person
+en,dashboard,d.forbidden.text,Ask an administrator for permission.
+en,dashboard,d.forbidden.title,You can't open this page
+en,dashboard,d.grants.create,Give a permission
+en,dashboard,d.grants.delete_question,Take this permission away?
+en,dashboard,d.grants.job_types,Job types
+en,dashboard,d.grants.pattern_text,"A job type, or a beginning with a star, such as payment-*."
+en,dashboard,d.grants.title,Permissions
+en,dashboard,d.grants.who,Who
+en,dashboard,d.guardrail.enabled,Roll the canary back by itself
+en,dashboard,d.guardrail.maxBrokerLag,Waiting messages
+en,dashboard,d.guardrail.maxErrorBp,BPMN errors
+en,dashboard,d.guardrail.maxFailBp,Failed jobs
+en,dashboard,d.guardrail.maxLeaseTimeoutBp,Lost workers
+en,dashboard,d.guardrail.minSamples,Jobs needed to judge
+en,dashboard,d.guardrail.windowSeconds,"Time window, s"
+en,dashboard,d.header.language,Language
+en,dashboard,d.header.sign_out,Sign out
+en,dashboard,d.header.theme,Light or dark
+en,dashboard,d.jobs.answer,Answer: {{type}}
+en,dashboard,d.jobs.attempt,Run
+en,dashboard,d.jobs.attempts,Attempts
+en,dashboard,d.jobs.claimed,Claimed
+en,dashboard,d.jobs.command,Command
+en,dashboard,d.jobs.commands,Commands to Zeebe
+en,dashboard,d.jobs.created,Created
+en,dashboard,d.jobs.finished,Finished
+en,dashboard,d.jobs.job_key,Job key
+en,dashboard,d.jobs.kind,Kind
+en,dashboard,d.jobs.last_error,Last error
+en,dashboard,d.jobs.late_answer,Late answer from the lost worker
+en,dashboard,d.jobs.logs,Logs
+en,dashboard,d.jobs.process,Process
+en,dashboard,d.jobs.process_instance,Process instance
+en,dashboard,d.jobs.quarantined,"Nobody took this job. Start a worker for it, then retry the incident in Operate."
+en,dashboard,d.jobs.reason,Reason
+en,dashboard,d.jobs.runs,All runs of this job
+en,dashboard,d.jobs.steps,Run-once steps
+en,dashboard,d.jobs.text,"Every run of every job, newest first."
+en,dashboard,d.jobs.trace,Trace
+en,dashboard,d.jobs.why_held,Waiting for a decision
+en,dashboard,d.jobs.worker,Worker
+en,dashboard,d.kind.AD_HOC_SUB_PROCESS,Ad-hoc sub-process
+en,dashboard,d.kind.BPMN_ELEMENT,Task or event
+en,dashboard,d.kind.EXECUTION_LISTENER,Execution listener
+en,dashboard,d.kind.TASK_LISTENER,User task listener
+en,dashboard,d.limit.concurrency,Jobs at once
+en,dashboard,d.limit.cpuSeconds,"CPU time, s"
+en,dashboard,d.limit.heapMb,"Memory, MB"
+en,dashboard,d.limit.outputKb,"Log output, KB"
+en,dashboard,d.limit.timeoutSeconds,"Time per job, s"
+en,dashboard,d.menu.access,Access
+en,dashboard,d.menu.audit,Audit log
+en,dashboard,d.menu.code,Code workers
+en,dashboard,d.menu.jobs,Jobs
+en,dashboard,d.menu.open,Open the menu
+en,dashboard,d.menu.overview,Overview
+en,dashboard,d.menu.routes,Routes
+en,dashboard,d.menu.secrets,Secrets
+en,dashboard,d.menu.workers,Workers
+en,dashboard,d.no_access.again,Check again
+en,dashboard,d.no_access.text,Send this ID to an administrator. They can give you rights under Access.
+en,dashboard,d.no_access.title,"You're signed in, but have no rights yet"
+en,dashboard,d.overrides.create,Pin to a pool
+en,dashboard,d.overrides.delete_question,Remove this pin? Normal routing applies again.
+en,dashboard,d.overrides.instance_text,Leave empty to pin every job of this type.
+en,dashboard,d.overrides.none,Nothing is pinned.
+en,dashboard,d.overrides.strict,Strict
+en,dashboard,d.overrides.strict_text,Jobs wait if the pool is unavailable. Otherwise they go the normal way.
+en,dashboard,d.overrides.text,"Pins win over every other rule, until they expire."
+en,dashboard,d.overrides.title,Pins
+en,dashboard,d.overrides.until,Until
+en,dashboard,d.overview.broker_down,Can't reach: {{names}}. Jobs wait and are sent when it is back.
+en,dashboard,d.overview.brokers,Brokers
+en,dashboard,d.overview.count.CLAIMED,Running
+en,dashboard,d.overview.count.HELD,Waiting for a decision
+en,dashboard,d.overview.count.PUBLISHED,Waiting for a worker
+en,dashboard,d.overview.count.QUARANTINED,Nobody took them
+en,dashboard,d.overview.environments,Camunda environments
+en,dashboard,d.overview.healthy,Connected
+en,dashboard,d.overview.held,Jobs that need you
+en,dashboard,d.overview.held_text,Nobody knows how far these jobs got. They are not repeated until someone decides.
+en,dashboard,d.overview.nothing_held,Nothing to decide.
+en,dashboard,d.overview.standard,standard
+en,dashboard,d.overview.unreachable,Unreachable
+en,dashboard,d.policy.HOLD,Hold for a person
+en,dashboard,d.policy.RERUN,Run again
+en,dashboard,d.pool_kind.MANAGED,Written here
+en,dashboard,d.pool_kind.SELF_REGISTERED,External
+en,dashboard,d.pools.channel,Channel
+en,dashboard,d.pools.drain_question,Its workers finish their jobs and get no new ones.
+en,dashboard,d.pools.kind,Kind
+en,dashboard,d.pools.none,No pools yet. A pool appears when a worker registers.
+en,dashboard,d.pools.paused,No new jobs
+en,dashboard,d.pools.pool,Pool
+en,dashboard,d.pools.resume,Resume
+en,dashboard,d.pools.title,Pools
+en,dashboard,d.pools.unavailable,Takes no jobs
+en,dashboard,d.principal.OIDC_ROLE,Single sign-on role
+en,dashboard,d.principal.OIDC_SUBJECT,Single sign-on user
+en,dashboard,d.principal.TOKEN,Token
+en,dashboard,d.principal.USER,User
+en,dashboard,d.role.CANARY,Canary
+en,dashboard,d.role.FALLBACK,Fallback
+en,dashboard,d.role.PRIMARY,Primary
+en,dashboard,d.role.SHADOW,Shadow
+en,dashboard,d.routes.create,New route
+en,dashboard,d.routes.delete_question,Delete this route? Jobs of this type stay in Zeebe until a worker registers again.
+en,dashboard,d.routes.guardrail,Canary guard
+en,dashboard,d.routes.guardrail_text,"When a canary passes one of these limits, its jobs go back to the primary pool."
+en,dashboard,d.routes.headers,Only jobs with these headers
+en,dashboard,d.routes.headers_text,Custom headers of the BPMN element. Leave empty for all jobs of the type.
+en,dashboard,d.routes.limits,Times and limits
+en,dashboard,d.routes.no_targets,No pool
+en,dashboard,d.routes.none,No routes yet. A route appears when a worker registers.
+en,dashboard,d.routes.not_hundred,Primary and canary shares must add up to 100%.
+en,dashboard,d.routes.share,Share of jobs
+en,dashboard,d.routes.targets,Pools
+en,dashboard,d.routes.text,Which pool gets which jobs.
+en,dashboard,d.routes.when_unknown,If a worker disappears
+en,dashboard,d.routes.when_unknown_text,Choose “Run again” only if doing the work twice does no harm.
+en,dashboard,d.secrets.add,Add a secret
+en,dashboard,d.secrets.delete_question,Delete this secret? This can't be undone.
+en,dashboard,d.secrets.key,Encryption key
+en,dashboard,d.secrets.none,No secrets yet.
+en,dashboard,d.secrets.reencrypt,Encrypt with the newest key
+en,dashboard,d.secrets.reencrypt_question,Encrypt every secret with the active key? Older keys can be removed after that.
+en,dashboard,d.secrets.reencrypted,Encrypted again: {{count}}
+en,dashboard,d.secrets.replace,Replace
+en,dashboard,d.secrets.save,Save a secret
+en,dashboard,d.secrets.text,"For code workers. A stored value can be replaced, but never shown."
+en,dashboard,d.secrets.value_text,You won't be able to see it again.
+en,dashboard,d.setting.allowFallback,Use the fallback pool when no other is available
+en,dashboard,d.setting.claimTimeoutSeconds,"Wait for a worker to take a job, s"
+en,dashboard,d.setting.fetchVariables,Variables to fetch
+en,dashboard,d.setting.fetchVariables.text,Only these reach the broker and the worker. Leave empty for all.
+en,dashboard,d.setting.leaseTtlSeconds,"Lease without a heartbeat, s"
+en,dashboard,d.setting.longRunningSeconds,"Report a job as long after, s"
+en,dashboard,d.setting.maxDispatchAttempts,Attempts before giving up on finding a worker
+en,dashboard,d.setting.reconnectGraceSeconds,"Wait for a silent worker to return, s"
+en,dashboard,d.setting.requiredCapabilities,Capabilities a worker must have
+en,dashboard,d.setting.streamEnabled,Let Zeebe push jobs
+en,dashboard,d.setting.streamEnabled.text,"Faster, but Zeebe then ignores job priority."
+en,dashboard,d.setting.zeebeTimeoutSeconds,"Zeebe lock, s"
+en,dashboard,d.sign_in.or,or
+en,dashboard,d.sign_in.password,Password
+en,dashboard,d.sign_in.refused,"Wrong username or password, or too many attempts. If you're sure it's right, wait a few minutes."
+en,dashboard,d.sign_in.sso_failed,Single sign-on did not work. Try again or ask an administrator.
+en,dashboard,d.sign_in.submit,Sign in
+en,dashboard,d.sign_in.username,Username
+en,dashboard,d.state.ACTIVE,Active
+en,dashboard,d.state.BUILDING,Building
+en,dashboard,d.state.CANCELLED,Cancelled
+en,dashboard,d.state.CLAIMED,Running
+en,dashboard,d.state.COMPLETED,Completed
+en,dashboard,d.state.DEGRADED,Not responding
+en,dashboard,d.state.DONE,Done
+en,dashboard,d.state.DRAINED,Drained
+en,dashboard,d.state.DRAINING,Finishing
+en,dashboard,d.state.ERROR_THROWN,BPMN error
+en,dashboard,d.state.EVICTED,Evicted
+en,dashboard,d.state.EXPIRED,Not taken
+en,dashboard,d.state.FAILED,Failed
+en,dashboard,d.state.HELD,Needs a decision
+en,dashboard,d.state.LOST,Worker lost
+en,dashboard,d.state.OFFERED_AGAIN,"Being sent, offered again"
+en,dashboard,d.state.PENDING,Waiting
+en,dashboard,d.state.PUBLISHED,Sent
+en,dashboard,d.state.QUARANTINED,Quarantined
+en,dashboard,d.state.READY,Ready
+en,dashboard,d.state.REGISTERED,Registered
+en,dashboard,d.state.RERUN_APPROVED,Rerun approved
+en,dashboard,d.state.RUNNING,In service
+en,dashboard,d.state.SENDING,Being sent
+en,dashboard,d.state.SETTLING,Reporting to Zeebe
+en,dashboard,d.state.STARTED,"Started, outcome unknown"
+en,dashboard,d.state.STOPPED,Stopped
+en,dashboard,d.state.SUSPECT,Worker silent
+en,dashboard,d.state.WAITING_ACTIVATION,Waiting for Zeebe
+en,dashboard,d.tokens.create,New token
+en,dashboard,d.tokens.created,Token created
+en,dashboard,d.tokens.created_text,Copy it now. It can't be shown again.
+en,dashboard,d.tokens.expires,Expires
+en,dashboard,d.tokens.expires_text,Leave empty for a token that never expires.
+en,dashboard,d.tokens.last_used,Last used
+en,dashboard,d.tokens.never,Never
+en,dashboard,d.tokens.prefix,Begins with
+en,dashboard,d.tokens.revoke,Revoke
+en,dashboard,d.tokens.revoke_question,Programs with this token stop working at once.
+en,dashboard,d.tokens.revoked,Revoked
+en,dashboard,d.tokens.title,Tokens
+en,dashboard,d.user_role.ADMIN,Administrator
+en,dashboard,d.user_role.ADMIN.text,"everything, including access"
+en,dashboard,d.user_role.OPERATOR,Operator
+en,dashboard,d.user_role.OPERATOR.text,"change routes, workers and jobs"
+en,dashboard,d.user_role.RUNTIME,Runtime
+en,dashboard,d.user_role.RUNTIME.text,only for the orchestrator's own runtimes
+en,dashboard,d.user_role.VIEWER,Viewer
+en,dashboard,d.user_role.VIEWER.text,"look, change nothing"
+en,dashboard,d.user_role.WORKER,Worker
+en,dashboard,d.user_role.WORKER.text,take jobs and answer them
+en,dashboard,d.users.create,Add a user
+en,dashboard,d.users.disabled,Disabled
+en,dashboard,d.users.edit,Edit user
+en,dashboard,d.users.enabled,Can sign in
+en,dashboard,d.users.locked,Locked for now
+en,dashboard,d.users.password_keep,Leave empty to keep the current one.
+en,dashboard,d.users.password_text,At least {{count}} characters.
+en,dashboard,d.users.title,Users
+en,dashboard,d.workers.drain,Drain
+en,dashboard,d.workers.drain_question,"It finishes its jobs, gets no new ones and then stops."
+en,dashboard,d.workers.evict,Evict
+en,dashboard,d.workers.evict_question,Its unfinished jobs are taken away and held for a decision. Drain it instead if it still works.
+en,dashboard,d.workers.in_flight,Jobs now
+en,dashboard,d.workers.jobs,Job types
+en,dashboard,d.workers.last_seen,Last seen
+en,dashboard,d.workers.none,No workers yet.
+en,dashboard,d.workers.owner,Token or runtime
+en,dashboard,d.workers.text,Programs that take jobs. They register by themselves.

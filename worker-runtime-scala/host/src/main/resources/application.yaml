@@ -1,0 +1,24 @@
+spring:
+  application:
+    name: zeebe-orch-runtime-scala
+  config:
+    import: classpath:runtime-defaults.yaml
+  task:
+    scheduling:
+      pool:
+        # compiling must not hold up starting and stopping versions
+        size: 2
+
+sandbox:
+  socket: ${SANDBOX_SOCKET:/run/zeebe-orch/sandbox.sock}
+  start-timeout: 30s
+  compile-timeout: 3m
+  compiler-memory-mb: 768
+
+libraries:
+  # Maven Central, or a mirror of it
+  repository: ${MAVEN_REPOSITORY:https://repo1.maven.org/maven2}
+  username: ${MAVEN_USERNAME:}
+  password: ${MAVEN_PASSWORD:}
+  timeout: 3m
+  max-mb: 20

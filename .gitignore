@@ -1,0 +1,13 @@
+.cache/
+target/
+node_modules/
+dist/
+__pycache__/
+*.pyc
+.venv/
+.env
+!.env.example
+.idea/
+*.iml
+.DS_Store
+.flattened-pom.xml

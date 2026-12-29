@@ -1,0 +1,306 @@
+language_code,namespace,message_key,value
+ru,dashboard,d.access.text,У людей и программ сначала нет никаких прав. Давайте каждому только нужное.
+ru,dashboard,d.answer.BPMN_ERROR,Ошибка BPMN
+ru,dashboard,d.answer.COMPLETE,выполнено
+ru,dashboard,d.answer.FAIL,не выполнено
+ru,dashboard,d.audit.subject,Объект
+ru,dashboard,d.audit.text,"Все изменения, сделанные людьми и программами. Записи нельзя изменить."
+ru,dashboard,d.audit.what,Действие
+ru,dashboard,d.audit.when,Время
+ru,dashboard,d.audit.who,Кто
+ru,dashboard,d.code.broker,Брокер
+ru,dashboard,d.code.broker_text,"Доставляет задания в среду выполнения, которой тоже нужен его адрес."
+ru,dashboard,d.code.build,Сборка
+ru,dashboard,d.code.build_log,Журнал сборки
+ru,dashboard,d.code.create,Новый обработчик
+ru,dashboard,d.code.deploy,Развернуть
+ru,dashboard,d.code.deployed,Версия запускается.
+ru,dashboard,d.code.hosts,Разрешённые хосты
+ru,dashboard,d.code.hosts_text,Код может обращаться только к ним. Внутренние адреса всегда закрыты.
+ru,dashboard,d.code.language,Язык
+ru,dashboard,d.code.latest,Последняя версия
+ru,dashboard,d.code.libraries,Библиотеки
+ru,dashboard,d.code.libraries_text.JAVASCRIPT,"Пакеты npm. Импортируйте их в коде по имени. Указывайте точную версию, например 4.1.0."
+ru,dashboard,d.code.libraries_text.SCALA,"Артефакты Maven, для библиотек Scala через ::. Указывайте точную версию, например 2.13.0."
+ru,dashboard,d.code.new_from_this,Новая версия на основе этой
+ru,dashboard,d.code.none,Обработчиков пока нет.
+ru,dashboard,d.code.not_deployed,Не развёрнута
+ru,dashboard,d.code.permissions,Вызовы Camunda
+ru,dashboard,d.code.permissions_text,Какие вызовы API Camunda разрешены коду: метод и путь.
+ru,dashboard,d.code.rebuild,Собрать снова
+ru,dashboard,d.code.running,Работает
+ru,dashboard,d.code.save_version,Сохранить как новую версию
+ru,dashboard,d.code.secrets_text,Код читает секрет по имени слева.
+ru,dashboard,d.code.share_question,Какую долю заданий дать ей сначала?
+ru,dashboard,d.code.share_text,Остальное получат другие версии.
+ru,dashboard,d.code.source,Код
+ru,dashboard,d.code.start_writing,Начать писать
+ru,dashboard,d.code.surroundings,Что доступно коду
+ru,dashboard,d.code.text,"Обработчики, написанные здесь. Оркестратор запускает их в изолированной среде."
+ru,dashboard,d.code.version,Версия
+ru,dashboard,d.code.worker_count,Обработчиков: {{count}}
+ru,dashboard,d.command.COMPLETE,Завершить задание
+ru,dashboard,d.command.FAIL,Пометить задание невыполненным
+ru,dashboard,d.command.HAND_BACK,Вернуть задание
+ru,dashboard,d.command.RAISE_INCIDENT,Создать инцидент
+ru,dashboard,d.command.REOPEN,Закрыть инцидент
+ru,dashboard,d.command.THROW_ERROR,Вызвать ошибку BPMN
+ru,dashboard,d.common.add,Добавить
+ru,dashboard,d.common.all,Все
+ru,dashboard,d.common.cancel,Отмена
+ru,dashboard,d.common.created_by,Кто создал
+ru,dashboard,d.common.delete,Удалить
+ru,dashboard,d.common.description,Описание
+ru,dashboard,d.common.edit,Изменить
+ru,dashboard,d.common.environment,Среда
+ru,dashboard,d.common.job_type,Тип задания
+ru,dashboard,d.common.name,Название
+ru,dashboard,d.common.no,Нет
+ru,dashboard,d.common.off,Выключено
+ru,dashboard,d.common.on,Включено
+ru,dashboard,d.common.remove,Убрать
+ru,dashboard,d.common.role,Роль
+ru,dashboard,d.common.save,Сохранить
+ru,dashboard,d.common.state,Состояние
+ru,dashboard,d.common.tenant,Тенант
+ru,dashboard,d.common.updated,Обновлено
+ru,dashboard,d.common.updated_by,Кто обновил
+ru,dashboard,d.common.value,Значение
+ru,dashboard,d.common.yes,Да
+ru,dashboard,d.decision.COMPLETE,Завершить
+ru,dashboard,d.decision.COMPLETE.text,"Работа сделана. Процесс продолжится, повторного запуска не будет."
+ru,dashboard,d.decision.FAIL,Отметить как невыполненное
+ru,dashboard,d.decision.FAIL.text,Задание останется инцидентом в Operate.
+ru,dashboard,d.decision.RERUN,Запустить снова
+ru,dashboard,d.decision.RERUN.text,Работа точно не была сделана.
+ru,dashboard,d.decision.choose,"Выберите, что сделать."
+ru,dashboard,d.decision.done,Решение сохранено.
+ru,dashboard,d.decision.from_late_answer,Заполнено из опоздавшего ответа обработчика.
+ru,dashboard,d.decision.not_json,"Введите объект JSON, например {""receipt"": ""r-1""}."
+ru,dashboard,d.decision.reason,Причина
+ru,dashboard,d.decision.reason_hint,Откуда это известно? Попадёт в журнал аудита.
+ru,dashboard,d.decision.rerun_warning,"Если работа всё же была сделана, она выполнится дважды. Сначала проверьте внешнюю систему."
+ru,dashboard,d.decision.submit,Подтвердить
+ru,dashboard,d.decision.title,Что случилось с этим заданием?
+ru,dashboard,d.decision.variables,Переменные результата (JSON)
+ru,dashboard,d.drain.LEFT,Отключился сам
+ru,dashboard,d.drain.LOST,Перестал отвечать
+ru,dashboard,d.drain.REQUESTED,По запросу человека
+ru,dashboard,d.forbidden.text,Попросите доступ у администратора.
+ru,dashboard,d.forbidden.title,У вас нет доступа к этой странице
+ru,dashboard,d.grants.create,Дать право
+ru,dashboard,d.grants.delete_question,Отозвать это право?
+ru,dashboard,d.grants.job_types,Типы заданий
+ru,dashboard,d.grants.pattern_text,"Тип задания или его начало со звёздочкой, например payment-*."
+ru,dashboard,d.grants.title,Права
+ru,dashboard,d.grants.who,Кто
+ru,dashboard,d.guardrail.enabled,Откатывать канареечную версию автоматически
+ru,dashboard,d.guardrail.maxBrokerLag,Сообщений в очереди
+ru,dashboard,d.guardrail.maxErrorBp,Ошибки BPMN
+ru,dashboard,d.guardrail.maxFailBp,Невыполненные задания
+ru,dashboard,d.guardrail.maxLeaseTimeoutBp,Потерянные обработчики
+ru,dashboard,d.guardrail.minSamples,Заданий для оценки
+ru,dashboard,d.guardrail.windowSeconds,"Период, с"
+ru,dashboard,d.header.language,Язык
+ru,dashboard,d.header.sign_out,Выйти
+ru,dashboard,d.header.theme,Светлая или тёмная тема
+ru,dashboard,d.jobs.answer,Ответ: {{type}}
+ru,dashboard,d.jobs.attempt,Запуск
+ru,dashboard,d.jobs.attempts,Попыток
+ru,dashboard,d.jobs.claimed,Взято
+ru,dashboard,d.jobs.command,Команда
+ru,dashboard,d.jobs.commands,Команды для Zeebe
+ru,dashboard,d.jobs.created,Создано
+ru,dashboard,d.jobs.finished,Завершено
+ru,dashboard,d.jobs.job_key,Ключ задания
+ru,dashboard,d.jobs.kind,Вид
+ru,dashboard,d.jobs.last_error,Последняя ошибка
+ru,dashboard,d.jobs.late_answer,Опоздавший ответ потерянного обработчика
+ru,dashboard,d.jobs.logs,Логи
+ru,dashboard,d.jobs.process,Процесс
+ru,dashboard,d.jobs.process_instance,Экземпляр процесса
+ru,dashboard,d.jobs.quarantined,Это задание никто не взял. Запустите обработчик и повторите инцидент в Operate.
+ru,dashboard,d.jobs.reason,Причина
+ru,dashboard,d.jobs.runs,Все запуски этого задания
+ru,dashboard,d.jobs.steps,Однократные шаги
+ru,dashboard,d.jobs.text,"Все запуски всех заданий, новые сверху."
+ru,dashboard,d.jobs.trace,Трассировка
+ru,dashboard,d.jobs.why_held,Ожидает решения
+ru,dashboard,d.jobs.worker,Обработчик
+ru,dashboard,d.kind.AD_HOC_SUB_PROCESS,Ad-hoc подпроцесс
+ru,dashboard,d.kind.BPMN_ELEMENT,Задача или событие
+ru,dashboard,d.kind.EXECUTION_LISTENER,Слушатель выполнения
+ru,dashboard,d.kind.TASK_LISTENER,Слушатель пользовательской задачи
+ru,dashboard,d.limit.concurrency,Заданий одновременно
+ru,dashboard,d.limit.cpuSeconds,"Время CPU, с"
+ru,dashboard,d.limit.heapMb,"Память, МБ"
+ru,dashboard,d.limit.outputKb,"Объём лога, КБ"
+ru,dashboard,d.limit.timeoutSeconds,"Время на задание, с"
+ru,dashboard,d.menu.access,Доступ
+ru,dashboard,d.menu.audit,Журнал аудита
+ru,dashboard,d.menu.code,Код обработчиков
+ru,dashboard,d.menu.jobs,Задания
+ru,dashboard,d.menu.open,Открыть меню
+ru,dashboard,d.menu.overview,Обзор
+ru,dashboard,d.menu.routes,Маршруты
+ru,dashboard,d.menu.secrets,Секреты
+ru,dashboard,d.menu.workers,Обработчики
+ru,dashboard,d.no_access.again,Проверить снова
+ru,dashboard,d.no_access.text,Отправьте этот идентификатор администратору. Он может выдать права в разделе «Доступ».
+ru,dashboard,d.no_access.title,"Вы вошли, но у вас пока нет прав"
+ru,dashboard,d.overrides.create,Закрепить за пулом
+ru,dashboard,d.overrides.delete_question,Убрать закрепление? Снова будет действовать обычный маршрут.
+ru,dashboard,d.overrides.instance_text,"Оставьте пустым, чтобы закрепить все задания этого типа."
+ru,dashboard,d.overrides.none,Ничего не закреплено.
+ru,dashboard,d.overrides.strict,Строго
+ru,dashboard,d.overrides.strict_text,"Если пул недоступен, задания ждут. Иначе идут обычным путём."
+ru,dashboard,d.overrides.text,"Закрепления важнее всех остальных правил, пока не истекут."
+ru,dashboard,d.overrides.title,Закрепления
+ru,dashboard,d.overrides.until,До
+ru,dashboard,d.overview.broker_down,"Нет связи: {{names}}. Задания подождут и уйдут, когда связь вернётся."
+ru,dashboard,d.overview.brokers,Брокеры
+ru,dashboard,d.overview.count.CLAIMED,Выполняются
+ru,dashboard,d.overview.count.HELD,Ждут решения
+ru,dashboard,d.overview.count.PUBLISHED,Ждут обработчика
+ru,dashboard,d.overview.count.QUARANTINED,Никто не взял
+ru,dashboard,d.overview.environments,Среды Camunda
+ru,dashboard,d.overview.healthy,Подключён
+ru,dashboard,d.overview.held,"Задания, которым нужны вы"
+ru,dashboard,d.overview.held_text,"Неизвестно, насколько эти задания выполнены. Они не повторятся, пока кто-то не решит."
+ru,dashboard,d.overview.nothing_held,Решать нечего.
+ru,dashboard,d.overview.standard,основной
+ru,dashboard,d.overview.unreachable,Недоступен
+ru,dashboard,d.policy.HOLD,Ждать решения человека
+ru,dashboard,d.policy.RERUN,Запустить снова
+ru,dashboard,d.pool_kind.MANAGED,Написан здесь
+ru,dashboard,d.pool_kind.SELF_REGISTERED,Внешний
+ru,dashboard,d.pools.channel,Канал
+ru,dashboard,d.pools.drain_question,Обработчики закончат текущие задания и не получат новых.
+ru,dashboard,d.pools.kind,Вид
+ru,dashboard,d.pools.none,"Пулов пока нет. Пул появится, когда зарегистрируется обработчик."
+ru,dashboard,d.pools.paused,Новых заданий нет
+ru,dashboard,d.pools.pool,Пул
+ru,dashboard,d.pools.resume,Возобновить
+ru,dashboard,d.pools.title,Пулы
+ru,dashboard,d.pools.unavailable,Не берёт задания
+ru,dashboard,d.principal.OIDC_ROLE,Роль SSO
+ru,dashboard,d.principal.OIDC_SUBJECT,Пользователь SSO
+ru,dashboard,d.principal.TOKEN,Токен
+ru,dashboard,d.principal.USER,Пользователь
+ru,dashboard,d.role.CANARY,Канареечный
+ru,dashboard,d.role.FALLBACK,Запасной
+ru,dashboard,d.role.PRIMARY,Основной
+ru,dashboard,d.role.SHADOW,Теневой
+ru,dashboard,d.routes.create,Новый маршрут
+ru,dashboard,d.routes.delete_question,"Удалить маршрут? Задания этого типа останутся в Zeebe, пока обработчик снова не зарегистрируется."
+ru,dashboard,d.routes.guardrail,Защита канарейки
+ru,dashboard,d.routes.guardrail_text,"Когда канареечный пул превысит один из пределов, его задания вернутся в основной."
+ru,dashboard,d.routes.headers,Только задания с этими заголовками
+ru,dashboard,d.routes.headers_text,Пользовательские заголовки элемента BPMN. Оставьте пустым для всех заданий типа.
+ru,dashboard,d.routes.limits,Сроки и пределы
+ru,dashboard,d.routes.no_targets,Нет пула
+ru,dashboard,d.routes.none,"Маршрутов пока нет. Они появляются, когда регистрируется обработчик."
+ru,dashboard,d.routes.not_hundred,Доли основного и канареечного пулов должны давать в сумме 100%.
+ru,dashboard,d.routes.share,Доля заданий
+ru,dashboard,d.routes.targets,Пулы
+ru,dashboard,d.routes.text,Какой пул получает какие задания.
+ru,dashboard,d.routes.when_unknown,Если обработчик пропал
+ru,dashboard,d.routes.when_unknown_text,"Выбирайте «Запустить снова», только если двойное выполнение безвредно."
+ru,dashboard,d.secrets.add,Добавить секрет
+ru,dashboard,d.secrets.delete_question,Удалить секрет? Это нельзя отменить.
+ru,dashboard,d.secrets.key,Ключ шифрования
+ru,dashboard,d.secrets.none,Секретов пока нет.
+ru,dashboard,d.secrets.reencrypt,Зашифровать новейшим ключом
+ru,dashboard,d.secrets.reencrypt_question,Зашифровать все секреты активным ключом? После этого старые ключи можно убрать.
+ru,dashboard,d.secrets.reencrypted,Перешифровано: {{count}}
+ru,dashboard,d.secrets.replace,Заменить
+ru,dashboard,d.secrets.save,Сохранить секрет
+ru,dashboard,d.secrets.text,"Для обработчиков с кодом. Значение можно заменить, но нельзя увидеть."
+ru,dashboard,d.secrets.value_text,Увидеть его снова будет нельзя.
+ru,dashboard,d.setting.allowFallback,"Использовать запасной пул, когда другие недоступны"
+ru,dashboard,d.setting.claimTimeoutSeconds,"Ждать, пока задание возьмут, с"
+ru,dashboard,d.setting.fetchVariables,Запрашиваемые переменные
+ru,dashboard,d.setting.fetchVariables.text,Только они попадут в брокер и к обработчику. Оставьте пустым для всех.
+ru,dashboard,d.setting.leaseTtlSeconds,"Аренда без сигнала, с"
+ru,dashboard,d.setting.longRunningSeconds,"Считать задание долгим через, с"
+ru,dashboard,d.setting.maxDispatchAttempts,Попыток найти обработчик
+ru,dashboard,d.setting.reconnectGraceSeconds,"Ждать возвращения обработчика, с"
+ru,dashboard,d.setting.requiredCapabilities,Обязательные возможности обработчика
+ru,dashboard,d.setting.streamEnabled,Получать задания потоком
+ru,dashboard,d.setting.streamEnabled.text,"Быстрее, но Zeebe не учитывает приоритет заданий."
+ru,dashboard,d.setting.zeebeTimeoutSeconds,"Блокировка Zeebe, с"
+ru,dashboard,d.sign_in.or,или
+ru,dashboard,d.sign_in.password,Пароль
+ru,dashboard,d.sign_in.refused,"Неверный логин или пароль, либо слишком много попыток. Если всё верно, подождите несколько минут."
+ru,dashboard,d.sign_in.sso_failed,Единый вход не удался. Попробуйте ещё раз или обратитесь к администратору.
+ru,dashboard,d.sign_in.submit,Войти
+ru,dashboard,d.sign_in.username,Логин
+ru,dashboard,d.state.ACTIVE,Активен
+ru,dashboard,d.state.BUILDING,Собирается
+ru,dashboard,d.state.CANCELLED,Отменено
+ru,dashboard,d.state.CLAIMED,Выполняется
+ru,dashboard,d.state.COMPLETED,Выполнено
+ru,dashboard,d.state.DEGRADED,Не отвечает
+ru,dashboard,d.state.DONE,Готово
+ru,dashboard,d.state.DRAINED,Освобождён
+ru,dashboard,d.state.DRAINING,Завершает работу
+ru,dashboard,d.state.ERROR_THROWN,Ошибка BPMN
+ru,dashboard,d.state.EVICTED,Исключён
+ru,dashboard,d.state.EXPIRED,Не взято
+ru,dashboard,d.state.FAILED,Не выполнено
+ru,dashboard,d.state.HELD,Нужно решение
+ru,dashboard,d.state.LOST,Обработчик потерян
+ru,dashboard,d.state.OFFERED_AGAIN,"Отправляется, предложено снова"
+ru,dashboard,d.state.PENDING,Ожидает
+ru,dashboard,d.state.PUBLISHED,Отправлено
+ru,dashboard,d.state.QUARANTINED,На карантине
+ru,dashboard,d.state.READY,Готова
+ru,dashboard,d.state.REGISTERED,Зарегистрирован
+ru,dashboard,d.state.RERUN_APPROVED,Повтор разрешён
+ru,dashboard,d.state.RUNNING,В работе
+ru,dashboard,d.state.SENDING,Отправляется
+ru,dashboard,d.state.SETTLING,Передаётся в Zeebe
+ru,dashboard,d.state.STARTED,"Начат, итог неизвестен"
+ru,dashboard,d.state.STOPPED,Остановлен
+ru,dashboard,d.state.SUSPECT,Обработчик молчит
+ru,dashboard,d.state.WAITING_ACTIVATION,Ждёт Zeebe
+ru,dashboard,d.tokens.create,Новый токен
+ru,dashboard,d.tokens.created,Токен создан
+ru,dashboard,d.tokens.created_text,Скопируйте его сейчас. Показать снова нельзя.
+ru,dashboard,d.tokens.expires,Срок действия
+ru,dashboard,d.tokens.expires_text,Оставьте пустым для бессрочного токена.
+ru,dashboard,d.tokens.last_used,Использован
+ru,dashboard,d.tokens.never,Бессрочный
+ru,dashboard,d.tokens.prefix,Начинается с
+ru,dashboard,d.tokens.revoke,Отозвать
+ru,dashboard,d.tokens.revoke_question,Программы с этим токеном сразу перестанут работать.
+ru,dashboard,d.tokens.revoked,Отозван
+ru,dashboard,d.tokens.title,Токены
+ru,dashboard,d.user_role.ADMIN,Администратор
+ru,dashboard,d.user_role.ADMIN.text,"всё, включая доступ"
+ru,dashboard,d.user_role.OPERATOR,Оператор
+ru,dashboard,d.user_role.OPERATOR.text,"менять маршруты, обработчики и задания"
+ru,dashboard,d.user_role.RUNTIME,Среда выполнения
+ru,dashboard,d.user_role.RUNTIME.text,только для сред самого оркестратора
+ru,dashboard,d.user_role.VIEWER,Наблюдатель
+ru,dashboard,d.user_role.VIEWER.text,только просмотр
+ru,dashboard,d.user_role.WORKER,Обработчик
+ru,dashboard,d.user_role.WORKER.text,брать задания и отвечать на них
+ru,dashboard,d.users.create,Добавить пользователя
+ru,dashboard,d.users.disabled,Отключён
+ru,dashboard,d.users.edit,Изменить пользователя
+ru,dashboard,d.users.enabled,Может входить
+ru,dashboard,d.users.locked,Временно заблокирован
+ru,dashboard,d.users.password_keep,"Оставьте пустым, чтобы не менять."
+ru,dashboard,d.users.password_text,Не меньше {{count}} символов.
+ru,dashboard,d.users.title,Пользователи
+ru,dashboard,d.workers.drain,Освободить
+ru,dashboard,d.workers.drain_question,"Закончит текущие задания, не получит новых и остановится."
+ru,dashboard,d.workers.evict,Исключить
+ru,dashboard,d.workers.evict_question,"Незаконченные задания заберут, и они будут ждать решения. Если он ещё работает, лучше освободите его."
+ru,dashboard,d.workers.in_flight,Заданий сейчас
+ru,dashboard,d.workers.jobs,Типы заданий
+ru,dashboard,d.workers.last_seen,Последний сигнал
+ru,dashboard,d.workers.none,Обработчиков пока нет.
+ru,dashboard,d.workers.owner,Токен или среда
+ru,dashboard,d.workers.text,"Программы, которые берут задания. Они регистрируются сами."

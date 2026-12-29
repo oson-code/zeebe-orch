@@ -1,0 +1,79 @@
+# Settings of all runtimes. Each runtime imports this file.
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+spring:
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    # running jobs may finish
+    timeout-per-shutdown-phase: ${SHUTDOWN_TIMEOUT:60s}
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: false
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:8081}
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  metrics:
+    tags:
+      application: ${spring.application.name}
+  observations:
+    enable:
+      # they would bury the steps of a job in its trace
+      "[spring.security]": false
+      "[tasks.scheduled.execution]": false
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:1.0}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTEL_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+  otlp:
+    metrics:
+      export:
+        # Prometheus scrapes them instead
+        enabled: false
+  logging:
+    export:
+      otlp:
+        # the container's output is collected instead
+        enabled: false
+
+logging:
+  structured:
+    format:
+      # "logstash" writes JSON for Loki; empty writes text for people
+      console: ${LOG_FORMAT:}
+
+runtime:
+  url: ${ORCHESTRATOR_URL:http://localhost:28080}
+  # a token with the role RUNTIME
+  token: ${ORCHESTRATOR_TOKEN:}
+  poll-interval: 3s
+  # the versions choose among these; one without an address is left out
+  brokers:
+    redis:
+      uri: ${REDIS_URI:redis://localhost:6379}
+    kafka:
+      uri: ${KAFKA_URI:}
+    rabbitmq:
+      uri: ${RABBITMQ_URI:}
+    activemq:
+      uri: ${ACTIVEMQ_URI:}
+  egress:
+    # hosts inside the own network that workers may call, when their version allows it too
+    opened-hosts: ${EGRESS_OPENED_HOSTS:}

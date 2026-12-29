@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Writes docs/schema.sql again from the Liquibase changelog, using a throwaway PostgreSQL.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+rm -f dispatch-ledger/target/schema.sql
+# the test fails while the document is out of date, which is why we are here
+scripts/mvn --docker -q verify -pl dispatch-ledger -am -Dtest=NONE -Dit.test='SchemaIT#shouldMatchTheDocumentedSchema' \
+  -Dsurefire.failIfNoSpecifiedTests=false -Dfailsafe.failIfNoSpecifiedTests=false -Dmaven.test.failure.ignore=true "$@" > /dev/null
+cp dispatch-ledger/target/schema.sql docs/schema.sql
+echo "docs/schema.sql: $(grep -c '^CREATE TABLE' docs/schema.sql) tables"

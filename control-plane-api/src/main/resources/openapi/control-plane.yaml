@@ -1,0 +1,5174 @@
+# The HTTP API of zeebe-orch. OpenApiTest compares it with the controllers and records, so it cannot fall behind.
+openapi: 3.1.0
+info:
+  title: zeebe-orch
+  version: '1'
+  summary: Job gateway between Camunda 8 and workers in any language.
+  description: |
+    Workers never talk to Camunda. They register here, receive jobs from a message broker as a `JobEnvelope`, and
+    report back with the lease calls.
+
+    **The life of a job in a worker**
+
+    1. `POST /v1/workers/register` says what the worker serves. The answer names the channels to consume.
+    2. A message arrives. Make up a random `claimId` and send `POST /v1/leases/{dispatchId}/heartbeat`.
+       Start the work only after `200`. After `409` skip the message: someone else has the job.
+    3. Confirm the message to the broker. From now on the lease protects the job.
+    4. While working, repeat the heartbeat every `lease.heartbeatSeconds`. Stop working when it answers `409` or
+       `cancelRequested`.
+    5. Send exactly one answer: `complete`, `fail` or `bpmn-error`. Repeat the same call when no reply arrives.
+
+    **Steps that must not happen twice**, such as charging a card, go between `effects/{name}/begin` and
+    `effects/{name}/finish`. Also pass `idempotencyKey` from the envelope to the outside system.
+
+    Everything Camunda offers besides jobs is reached under `/v1/environments/{environment}/camunda/v2`,
+    and administration of the cluster under `/v1/environments/{environment}/camunda/cluster/v2`.
+  contact:
+    name: OsonCode
+    url: https://github.com/oson-code/zeebe-orch
+servers:
+  - url: http://localhost:28080
+    description: The local Docker Compose setup
+tags:
+  - name: Workers
+    description: Register and stay registered.
+  - name: Leases
+    description: Claim a job and answer it.
+  - name: Camunda
+    description: Camunda's own REST API, with permissions, audit and protection against repeated commands.
+  - name: Routes
+    description: Which pool gets which jobs, canaries and pins.
+  - name: Dispatches
+    description: Runs of jobs, and decisions about held ones.
+  - name: Managed workers
+    description: Workers written in the UI.
+  - name: Runtime
+    description: For the orchestrator's own JavaScript and Scala runtimes.
+  - name: Access
+    description: People, tokens, permissions and secrets.
+  - name: Sign-in
+    description: For the UI.
+  - name: System
+    description: Audit log and installation details.
+security:
+  - token: []
+  - basic: []
+  - session: []
+paths:
+  /v1/workers/register:
+    post:
+      operationId: registerWorker
+      tags:
+        - Workers
+      summary: Register a worker
+      description: Register again after a restart, and when a heartbeat says `drainReason` LOST.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '200':
+          description: Registered. Consume the channels named in the answer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegisterResponse'
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/RouteConflict'
+        '422':
+          $ref: '#/components/responses/NotCapable'
+        '502':
+          $ref: '#/components/responses/Upstream'
+  /v1/workers/{id}/heartbeat:
+    post:
+      operationId: heartbeatWorker
+      tags:
+        - Workers
+      summary: Show that a worker is alive
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkerHeartbeatRequest'
+      responses:
+        '200':
+          description: What the worker should do now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkerHeartbeatResponse'
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Fenced'
+  /v1/workers/{id}:
+    delete:
+      operationId: leaveWorker
+      tags:
+        - Workers
+      summary: Leave
+      description: Keep sending heartbeats until the last job is answered.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The worker gets no new jobs. Finish the current ones.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkerHeartbeatResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/workers:
+    get:
+      operationId: listWorkers
+      tags:
+        - Workers
+      summary: List workers
+      responses:
+        '200':
+          description: The workers the caller may see.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WorkerView'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/workers/{id}/drain:
+    post:
+      operationId: drainWorker
+      tags:
+        - Workers
+      summary: Let a worker finish and stop
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Done.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/workers/{id}/evict:
+    post:
+      operationId: evictWorker
+      tags:
+        - Workers
+      summary: Cut a worker off at once
+      description: Its unfinished jobs are held for a person, or run again when the route marks them safe to repeat.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Done.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/leases/{dispatchId}/heartbeat:
+    post:
+      operationId: heartbeatLease
+      tags:
+        - Leases
+      summary: Claim a job, or keep it
+      parameters:
+        - name: dispatchId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LeaseHeartbeatRequest'
+      responses:
+        '200':
+          description: The caller holds the job.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaseHeartbeatResponse'
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/LeaseLost'
+  /v1/leases/{dispatchId}/complete:
+    post:
+      operationId: completeJob
+      tags:
+        - Leases
+      summary: Finish a job
+      parameters:
+        - name: dispatchId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteRequest'
+      responses:
+        '202':
+          description: Stored. It reaches Camunda even if Camunda is down now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnswerResponse'
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/LeaseLost'
+        '422':
+          $ref: '#/components/responses/AnswerNotAllowed'
+  /v1/leases/{dispatchId}/fail:
+    post:
+      operationId: failJob
+      tags:
+        - Leases
+      summary: Report a technical failure
+      parameters:
+        - name: dispatchId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FailRequest'
+      responses:
+        '202':
+          description: Stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnswerResponse'
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/LeaseLost'
+  /v1/leases/{dispatchId}/bpmn-error:
+    post:
+      operationId: throwBpmnError
+      tags:
+        - Leases
+      summary: End a job in a BPMN error
+      parameters:
+        - name: dispatchId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BpmnErrorRequest'
+      responses:
+        '202':
+          description: Stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnswerResponse'
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/LeaseLost'
+        '422':
+          $ref: '#/components/responses/AnswerNotAllowed'
+  /v1/leases/{dispatchId}/abandon:
+    post:
+      operationId: abandonJob
+      tags:
+        - Leases
+      summary: Say that nobody knows what happened
+      description: For a worker that stopped in the middle, such as after a payment call without an answer. The job is held for a person, or runs again when its type is marked safe to
+        repeat.
+      parameters:
+        - name: dispatchId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AbandonRequest'
+      responses:
+        '204':
+          description: Done.
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/LeaseLost'
+  /v1/leases/{dispatchId}/job:
+    patch:
+      operationId: changeJob
+      tags:
+        - Leases
+      summary: Change a job's retries, priority or timeout
+      parameters:
+        - name: dispatchId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JobChangeRequest'
+      responses:
+        '204':
+          description: Done.
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/LeaseLost'
+        '502':
+          $ref: '#/components/responses/Upstream'
+  /v1/leases/{dispatchId}/effects/{name}/begin:
+    post:
+      operationId: beginStep
+      tags:
+        - Leases
+      summary: Ask whether to do a step that must happen once
+      parameters:
+        - name: dispatchId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EffectBeginRequest'
+      responses:
+        '200':
+          description: What to do.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EffectBeginResponse'
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/LeaseLost'
+  /v1/leases/{dispatchId}/effects/{name}/finish:
+    post:
+      operationId: finishStep
+      tags:
+        - Leases
+      summary: Store the result of a step
+      parameters:
+        - name: dispatchId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EffectFinishRequest'
+      responses:
+        '204':
+          description: Done.
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/LeaseLost'
+  /v1/leases/{dispatchId}/effects/{name}/release:
+    post:
+      operationId: releaseStep
+      tags:
+        - Leases
+      summary: Say that a started step certainly did not happen
+      parameters:
+        - name: dispatchId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EffectReleaseRequest'
+      responses:
+        '204':
+          description: Done.
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/LeaseLost'
+  /v1/environments/{environment}/camunda/v2/{path}:
+    get:
+      operationId: callCamundaGet
+      tags:
+        - Camunda
+      summary: Call Camunda's REST API
+      description: |-
+        `path` is everything after `/v2` in [Camunda's own documentation](https://docs.camunda.io/docs/apis-tools/camunda-api-rest/camunda-api-rest-overview/),
+        and may contain slashes. Bodies, answers and errors are Camunda's.
+
+        Calls that activate or answer jobs are refused, because they would bypass the protection against repeated work.
+      parameters:
+        - name: environment
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Repeating a command with the same key returns the first answer instead of doing it again.
+        - name: X-Tenant-Id
+          in: header
+          required: false
+          schema:
+            type: string
+          description: The Camunda tenant to act for. Needed when the caller is limited to one.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {}
+          multipart/form-data:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Camunda's answer.
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/KeyInUse'
+        '502':
+          $ref: '#/components/responses/Upstream'
+    post:
+      operationId: callCamundaPost
+      tags:
+        - Camunda
+      summary: Call Camunda's REST API
+      description: |-
+        `path` is everything after `/v2` in [Camunda's own documentation](https://docs.camunda.io/docs/apis-tools/camunda-api-rest/camunda-api-rest-overview/),
+        and may contain slashes. Bodies, answers and errors are Camunda's.
+
+        Calls that activate or answer jobs are refused, because they would bypass the protection against repeated work.
+      parameters:
+        - name: environment
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Repeating a command with the same key returns the first answer instead of doing it again.
+        - name: X-Tenant-Id
+          in: header
+          required: false
+          schema:
+            type: string
+          description: The Camunda tenant to act for. Needed when the caller is limited to one.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {}
+          multipart/form-data:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Camunda's answer.
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/KeyInUse'
+        '502':
+          $ref: '#/components/responses/Upstream'
+    put:
+      operationId: callCamundaPut
+      tags:
+        - Camunda
+      summary: Call Camunda's REST API
+      description: |-
+        `path` is everything after `/v2` in [Camunda's own documentation](https://docs.camunda.io/docs/apis-tools/camunda-api-rest/camunda-api-rest-overview/),
+        and may contain slashes. Bodies, answers and errors are Camunda's.
+
+        Calls that activate or answer jobs are refused, because they would bypass the protection against repeated work.
+      parameters:
+        - name: environment
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Repeating a command with the same key returns the first answer instead of doing it again.
+        - name: X-Tenant-Id
+          in: header
+          required: false
+          schema:
+            type: string
+          description: The Camunda tenant to act for. Needed when the caller is limited to one.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {}
+          multipart/form-data:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Camunda's answer.
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/KeyInUse'
+        '502':
+          $ref: '#/components/responses/Upstream'
+    patch:
+      operationId: callCamundaPatch
+      tags:
+        - Camunda
+      summary: Call Camunda's REST API
+      description: |-
+        `path` is everything after `/v2` in [Camunda's own documentation](https://docs.camunda.io/docs/apis-tools/camunda-api-rest/camunda-api-rest-overview/),
+        and may contain slashes. Bodies, answers and errors are Camunda's.
+
+        Calls that activate or answer jobs are refused, because they would bypass the protection against repeated work.
+      parameters:
+        - name: environment
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Repeating a command with the same key returns the first answer instead of doing it again.
+        - name: X-Tenant-Id
+          in: header
+          required: false
+          schema:
+            type: string
+          description: The Camunda tenant to act for. Needed when the caller is limited to one.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {}
+          multipart/form-data:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Camunda's answer.
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/KeyInUse'
+        '502':
+          $ref: '#/components/responses/Upstream'
+    delete:
+      operationId: callCamundaDelete
+      tags:
+        - Camunda
+      summary: Call Camunda's REST API
+      description: |-
+        `path` is everything after `/v2` in [Camunda's own documentation](https://docs.camunda.io/docs/apis-tools/camunda-api-rest/camunda-api-rest-overview/),
+        and may contain slashes. Bodies, answers and errors are Camunda's.
+
+        Calls that activate or answer jobs are refused, because they would bypass the protection against repeated work.
+      parameters:
+        - name: environment
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Repeating a command with the same key returns the first answer instead of doing it again.
+        - name: X-Tenant-Id
+          in: header
+          required: false
+          schema:
+            type: string
+          description: The Camunda tenant to act for. Needed when the caller is limited to one.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {}
+          multipart/form-data:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Camunda's answer.
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/KeyInUse'
+        '502':
+          $ref: '#/components/responses/Upstream'
+  /v1/environments/{environment}/camunda/cluster/v2/{path}:
+    get:
+      operationId: callClusterGet
+      tags:
+        - Camunda
+      summary: Call Camunda's cluster administration API
+      description: |-
+        `path` is everything after `/cluster/v2`: `status`, `topology`, `backups/runtime`, `exporting/pause` and so on. It is about the
+        whole cluster, not one tenant. Anyone who may see the environment can read the status. Everything else needs an administrator,
+        and the area `RECOVERY` opened in the configuration.
+      parameters:
+        - name: environment
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Repeating a command with the same key returns the first answer instead of doing it again.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {}
+          multipart/form-data:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Camunda's answer.
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/KeyInUse'
+        '502':
+          $ref: '#/components/responses/Upstream'
+    post:
+      operationId: callClusterPost
+      tags:
+        - Camunda
+      summary: Call Camunda's cluster administration API
+      description: |-
+        `path` is everything after `/cluster/v2`: `status`, `topology`, `backups/runtime`, `exporting/pause` and so on. It is about the
+        whole cluster, not one tenant. Anyone who may see the environment can read the status. Everything else needs an administrator,
+        and the area `RECOVERY` opened in the configuration.
+      parameters:
+        - name: environment
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Repeating a command with the same key returns the first answer instead of doing it again.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {}
+          multipart/form-data:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Camunda's answer.
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/KeyInUse'
+        '502':
+          $ref: '#/components/responses/Upstream'
+    put:
+      operationId: callClusterPut
+      tags:
+        - Camunda
+      summary: Call Camunda's cluster administration API
+      description: |-
+        `path` is everything after `/cluster/v2`: `status`, `topology`, `backups/runtime`, `exporting/pause` and so on. It is about the
+        whole cluster, not one tenant. Anyone who may see the environment can read the status. Everything else needs an administrator,
+        and the area `RECOVERY` opened in the configuration.
+      parameters:
+        - name: environment
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Repeating a command with the same key returns the first answer instead of doing it again.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {}
+          multipart/form-data:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Camunda's answer.
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/KeyInUse'
+        '502':
+          $ref: '#/components/responses/Upstream'
+    patch:
+      operationId: callClusterPatch
+      tags:
+        - Camunda
+      summary: Call Camunda's cluster administration API
+      description: |-
+        `path` is everything after `/cluster/v2`: `status`, `topology`, `backups/runtime`, `exporting/pause` and so on. It is about the
+        whole cluster, not one tenant. Anyone who may see the environment can read the status. Everything else needs an administrator,
+        and the area `RECOVERY` opened in the configuration.
+      parameters:
+        - name: environment
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Repeating a command with the same key returns the first answer instead of doing it again.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {}
+          multipart/form-data:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Camunda's answer.
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/KeyInUse'
+        '502':
+          $ref: '#/components/responses/Upstream'
+    delete:
+      operationId: callClusterDelete
+      tags:
+        - Camunda
+      summary: Call Camunda's cluster administration API
+      description: |-
+        `path` is everything after `/cluster/v2`: `status`, `topology`, `backups/runtime`, `exporting/pause` and so on. It is about the
+        whole cluster, not one tenant. Anyone who may see the environment can read the status. Everything else needs an administrator,
+        and the area `RECOVERY` opened in the configuration.
+      parameters:
+        - name: environment
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Repeating a command with the same key returns the first answer instead of doing it again.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {}
+          multipart/form-data:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Camunda's answer.
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/KeyInUse'
+        '502':
+          $ref: '#/components/responses/Upstream'
+  /v1/routes:
+    get:
+      operationId: listRoutes
+      tags:
+        - Routes
+      summary: List routes
+      responses:
+        '200':
+          description: The routes the caller may see.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RouteView'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createRoute
+      tags:
+        - Routes
+      summary: Add a route
+      description: Primary and canary weights must add up to 10000. A route that could tie with another one is refused.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRouteRequest'
+      responses:
+        '201':
+          description: Added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Created'
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/routes/{id}:
+    put:
+      operationId: updateRoute
+      tags:
+        - Routes
+      summary: Change a route
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRouteRequest'
+      responses:
+        '204':
+          description: Done.
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      operationId: deleteRoute
+      tags:
+        - Routes
+      summary: Remove a route
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Done.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/routes/{id}/guardrail:
+    put:
+      operationId: saveGuardrail
+      tags:
+        - Routes
+      summary: Decide when a canary is taken back automatically
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Guardrail'
+      responses:
+        '204':
+          description: Done.
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/route-overrides:
+    get:
+      operationId: listOverrides
+      tags:
+        - Routes
+      summary: List pins
+      responses:
+        '200':
+          description: Pins in force.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/OverrideView'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createOverride
+      tags:
+        - Routes
+      summary: Pin a job type or a process instance to a pool
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOverrideRequest'
+      responses:
+        '201':
+          description: Pinned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Created'
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/route-overrides/{id}:
+    delete:
+      operationId: deleteOverride
+      tags:
+        - Routes
+      summary: Remove a pin
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Done.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/pools:
+    get:
+      operationId: listPools
+      tags:
+        - Routes
+      summary: List pools
+      responses:
+        '200':
+          description: The pools the caller may see.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PoolView'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/pools/{id}/drain:
+    post:
+      operationId: drainPool
+      tags:
+        - Routes
+      summary: Let all workers of a pool finish and stop
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Done.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/pools/{id}/resume:
+    post:
+      operationId: resumePool
+      tags:
+        - Routes
+      summary: Take a drained pool back into service
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Done.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/dispatches:
+    get:
+      operationId: findDispatches
+      tags:
+        - Dispatches
+      summary: Find runs of jobs
+      parameters:
+        - name: state
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/DispatchState'
+        - name: environment
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: tenantId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: jobType
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: jobKey
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - name: processInstanceKey
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - name: workerId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: pageNumber
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+            default: 0
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 200
+            default: 20
+      responses:
+        '200':
+          description: One page, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - content
+                  - totalElements
+                properties:
+                  content:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DispatchView'
+                  totalElements:
+                    type: integer
+                    format: int64
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/dispatches/{id}:
+    get:
+      operationId: getDispatch
+      tags:
+        - Dispatches
+      summary: Show one run
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The run with its history.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DispatchDetail'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/dispatches/{id}/decision:
+    post:
+      operationId: decideDispatch
+      tags:
+        - Dispatches
+      summary: Decide about a held job
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecisionRequest'
+      responses:
+        '204':
+          description: Done.
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/managed-workers:
+    get:
+      operationId: listManagedWorkers
+      tags:
+        - Managed workers
+      summary: List workers written in the UI
+      responses:
+        '200':
+          description: The workers the caller may see.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ManagedWorkerView'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createManagedWorker
+      tags:
+        - Managed workers
+      summary: Add a worker
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateManagedWorkerRequest'
+      responses:
+        '201':
+          description: Added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Created'
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/managed-workers/{id}/versions:
+    get:
+      operationId: listVersions
+      tags:
+        - Managed workers
+      summary: List a worker's versions
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Newest first, without source code.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/VersionView'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: createVersion
+      tags:
+        - Managed workers
+      summary: Add a version
+      description: The code is bundled with the libraries it imports. `buildStatus` of the version tells when it can be deployed, and `buildLog` what went wrong.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateVersionRequest'
+      responses:
+        '201':
+          description: Added, and waiting to be built. It never changes afterwards.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Created'
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/managed-workers/versions/{versionId}:
+    get:
+      operationId: getVersion
+      tags:
+        - Managed workers
+      summary: Show a version
+      parameters:
+        - name: versionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The version with its source code.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionView'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/managed-workers/versions/{versionId}/deploy:
+    post:
+      operationId: deployVersion
+      tags:
+        - Managed workers
+      summary: Deploy a version
+      parameters:
+        - name: versionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeployRequest'
+      responses:
+        '200':
+          description: The pool it runs in.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Created'
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/managed-workers/versions/{versionId}/rebuild:
+    post:
+      operationId: rebuildVersion
+      tags:
+        - Managed workers
+      summary: Build a version again
+      description: After a build failed, for example because a library could not be downloaded.
+      parameters:
+        - name: versionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Done.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/runtime/assignments:
+    get:
+      operationId: listAssignments
+      tags:
+        - Runtime
+      summary: Ask what to run
+      parameters:
+        - name: language
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/WorkerLanguage'
+      responses:
+        '200':
+          description: The versions this runtime should run.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Assignment'
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/runtime/versions/{versionId}/program:
+    get:
+      operationId: getProgram
+      tags:
+        - Runtime
+      summary: Fetch the program of a version
+      parameters:
+        - name: versionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The program with its secrets.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Program'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/runtime/versions/{versionId}/workers:
+    post:
+      operationId: registerRuntimeWorker
+      tags:
+        - Runtime
+      summary: Register a running version
+      parameters:
+        - name: versionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRuntimeRequest'
+      responses:
+        '200':
+          description: Registered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegisterResponse'
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/RouteConflict'
+  /v1/runtime/versions/{versionId}/camunda/v2/{path}:
+    get:
+      operationId: callCamundaForVersionGet
+      tags:
+        - Runtime
+      summary: Call Camunda's REST API as a version
+      description: Only calls that the version was given permission for.
+      parameters:
+        - name: versionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Repeating a command with the same key returns the first answer instead of doing it again.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {}
+          multipart/form-data:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Camunda's answer.
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/KeyInUse'
+        '502':
+          $ref: '#/components/responses/Upstream'
+    post:
+      operationId: callCamundaForVersionPost
+      tags:
+        - Runtime
+      summary: Call Camunda's REST API as a version
+      description: Only calls that the version was given permission for.
+      parameters:
+        - name: versionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Repeating a command with the same key returns the first answer instead of doing it again.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {}
+          multipart/form-data:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Camunda's answer.
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/KeyInUse'
+        '502':
+          $ref: '#/components/responses/Upstream'
+    put:
+      operationId: callCamundaForVersionPut
+      tags:
+        - Runtime
+      summary: Call Camunda's REST API as a version
+      description: Only calls that the version was given permission for.
+      parameters:
+        - name: versionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Repeating a command with the same key returns the first answer instead of doing it again.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {}
+          multipart/form-data:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Camunda's answer.
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/KeyInUse'
+        '502':
+          $ref: '#/components/responses/Upstream'
+    patch:
+      operationId: callCamundaForVersionPatch
+      tags:
+        - Runtime
+      summary: Call Camunda's REST API as a version
+      description: Only calls that the version was given permission for.
+      parameters:
+        - name: versionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Repeating a command with the same key returns the first answer instead of doing it again.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {}
+          multipart/form-data:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Camunda's answer.
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/KeyInUse'
+        '502':
+          $ref: '#/components/responses/Upstream'
+    delete:
+      operationId: callCamundaForVersionDelete
+      tags:
+        - Runtime
+      summary: Call Camunda's REST API as a version
+      description: Only calls that the version was given permission for.
+      parameters:
+        - name: versionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Repeating a command with the same key returns the first answer instead of doing it again.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {}
+          multipart/form-data:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Camunda's answer.
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/KeyInUse'
+        '502':
+          $ref: '#/components/responses/Upstream'
+  /v1/runtime/builds/claim:
+    post:
+      operationId: claimBuild
+      tags:
+        - Runtime
+      summary: Ask for something to build
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimBuildRequest'
+      responses:
+        '200':
+          description: Build this.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BuildTask'
+        '204':
+          description: Nothing to build.
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/runtime/builds/{versionId}/result:
+    post:
+      operationId: finishBuild
+      tags:
+        - Runtime
+      summary: Hand in a built version
+      parameters:
+        - name: versionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BuildResult'
+      responses:
+        '204':
+          description: Done.
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/users:
+    get:
+      operationId: listUsers
+      tags:
+        - Access
+      summary: List people
+      responses:
+        '200':
+          description: Everyone who signs in with a password.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserView'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createUser
+      tags:
+        - Access
+      summary: Add a person
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequest'
+      responses:
+        '201':
+          description: Added. They can do nothing until they get a permission.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Created'
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/users/{id}:
+    put:
+      operationId: updateUser
+      tags:
+        - Access
+      summary: Change a person
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserRequest'
+      responses:
+        '204':
+          description: Done.
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/grants:
+    get:
+      operationId: listGrants
+      tags:
+        - Access
+      summary: List permissions
+      responses:
+        '200':
+          description: All permissions.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GrantView'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createGrant
+      tags:
+        - Access
+      summary: Give a permission
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateGrantRequest'
+      responses:
+        '201':
+          description: Given.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Created'
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/grants/{id}:
+    delete:
+      operationId: revokeGrant
+      tags:
+        - Access
+      summary: Take a permission away
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Done.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/tokens:
+    get:
+      operationId: listTokens
+      tags:
+        - Access
+      summary: List tokens
+      responses:
+        '200':
+          description: All tokens, without their secrets.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TokenView'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createToken
+      tags:
+        - Access
+      summary: Issue a token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTokenRequest'
+      responses:
+        '201':
+          description: The token. It is shown only here.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedToken'
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/tokens/{id}:
+    delete:
+      operationId: revokeToken
+      tags:
+        - Access
+      summary: Revoke a token
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Done.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/secrets:
+    get:
+      operationId: listSecrets
+      tags:
+        - Access
+      summary: List secrets
+      responses:
+        '200':
+          description: Names only, never values.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SecretView'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      operationId: saveSecret
+      tags:
+        - Access
+      summary: Create a secret or replace its value
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveSecretRequest'
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Created'
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/secrets/{id}:
+    delete:
+      operationId: deleteSecret
+      tags:
+        - Access
+      summary: Delete a secret
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Done.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/secrets/reencrypt:
+    post:
+      operationId: reencryptSecrets
+      tags:
+        - Access
+      summary: Encrypt all secrets with the newest key
+      responses:
+        '200':
+          description: How many were changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reencrypted'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/auth/methods:
+    get:
+      operationId: listSignInMethods
+      tags:
+        - Sign-in
+      summary: Ask how people can sign in
+      security: []
+      responses:
+        '200':
+          description: What the sign-in page offers.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignInMethods'
+  /v1/auth/login:
+    post:
+      operationId: signIn
+      tags:
+        - Sign-in
+      summary: Sign in with a password
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Signed in. The answer sets the session cookie.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeView'
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+  /v1/auth/logout:
+    post:
+      operationId: signOut
+      tags:
+        - Sign-in
+      summary: Sign out
+      responses:
+        '204':
+          description: Done.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/auth/me:
+    get:
+      operationId: whoAmI
+      tags:
+        - Sign-in
+      summary: Show who is signed in
+      responses:
+        '200':
+          description: The caller.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeView'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/audit:
+    get:
+      operationId: findAuditEntries
+      tags:
+        - System
+      summary: Read the audit log
+      parameters:
+        - name: subjectType
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: subjectId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: pageNumber
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+            default: 0
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 200
+            default: 20
+      responses:
+        '200':
+          description: One page, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - content
+                  - totalElements
+                properties:
+                  content:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AuditView'
+                  totalElements:
+                    type: integer
+                    format: int64
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/system:
+    get:
+      operationId: describeSystem
+      tags:
+        - System
+      summary: Describe this installation
+      responses:
+        '200':
+          description: Environments and brokers.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemView'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/translations/languages:
+    get:
+      operationId: listLanguages
+      tags:
+        - System
+      summary: List the languages of the UI
+      security: []
+      responses:
+        '200':
+          description: Each named in its own language.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LanguageView'
+  /v1/translations:
+    get:
+      operationId: getTranslations
+      tags:
+        - System
+      summary: Fetch the texts of the UI
+      security: []
+      parameters:
+        - name: locale
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: namespace
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Texts by key, or nothing for an unknown language.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: string
+        '400':
+          $ref: '#/components/responses/Malformed'
+components:
+  securitySchemes:
+    token:
+      type: http
+      scheme: bearer
+      description: A token issued under `/v1/tokens`, or a JWT from the identity provider.
+    basic:
+      type: http
+      scheme: basic
+      description: User name and password, for scripts. Can be turned off.
+    session:
+      type: apiKey
+      in: cookie
+      name: ZEEBE_ORCH_SESSION
+      description: The UI's session. Changes also need the `X-XSRF-TOKEN` header.
+  responses:
+    Malformed:
+      description: The request is malformed; `fields` says where. Code `INVALID_REQUEST`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Unauthenticated:
+      description: Sign in first. Code `UNAUTHENTICATED`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Forbidden:
+      description: The caller has no grant for this. Code `DENY_GRANT`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    NotFound:
+      description: It does not exist, or the caller may not know that it does. Code `NOT_FOUND`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Conflict:
+      description: Someone changed it first, or it already exists. Code `CONFLICT`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    RouteConflict:
+      description: Something else serves the job type (`ROUTE_CONFLICT`), or the worker id belongs to someone else (`FENCE_REJECT`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Fenced:
+      description: Another instance registered this worker id. Code `FENCE_REJECT`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    LeaseLost:
+      description: Stop working on this job. Codes `STALE_LEASE`, `ALREADY_CLAIMED`, `NOT_CLAIMED` and `ALREADY_SETTLED`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    NotCapable:
+      description: The worker lacks something the job type needs. Code `DENY_CAPABILITY`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    KeyInUse:
+      description: A call with this Idempotency-Key is running, or its outcome is unknown (`OUTCOME_UNKNOWN`). Or a conflict that Camunda reports.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    AnswerNotAllowed:
+      description: This kind of job does not take this answer. Code `ANSWER_NOT_ALLOWED`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Upstream:
+      description: Camunda or a broker cannot be reached (`UPSTREAM_UNAVAILABLE`), or it is unknown whether the call took effect (`OUTCOME_UNKNOWN`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+  schemas:
+    AbandonRequest:
+      type: object
+      description: The worker stopped in the middle and cannot say what happened. The job is held for a person, or runs again when its type is marked safe to repeat.
+      required:
+        - lease
+      properties:
+        lease:
+          $ref: '#/components/schemas/Lease'
+          description: the lease.
+        reason:
+          type:
+            - string
+            - 'null'
+          description: shown to the person who decides.
+    Activation:
+      type: object
+      description: An element to start.
+      properties:
+        elementId:
+          type:
+            - string
+            - 'null'
+          description: the BPMN element id.
+        variables:
+          type:
+            - object
+            - 'null'
+          additionalProperties: true
+          description: variables local to it, or null.
+    AdHocResult:
+      type: object
+      description: What an ad-hoc sub-process does next.
+      properties:
+        activateElements:
+          type:
+            - array
+            - 'null'
+          items:
+            $ref: '#/components/schemas/Activation'
+          description: elements to start.
+        completionConditionFulfilled:
+          type:
+            - boolean
+            - 'null'
+          description: whether the sub-process is finished; null for no.
+        cancelRemainingInstances:
+          type:
+            - boolean
+            - 'null'
+          description: whether to cancel elements still running when it finishes; null for no.
+    AnswerResponse:
+      type: object
+      description: The answer is stored and will reach Zeebe.
+      required:
+        - dispatchId
+        - repeated
+      properties:
+        dispatchId:
+          type: string
+          format: uuid
+          description: the run.
+        repeated:
+          type: boolean
+          description: whether the same answer was stored before.
+    Answers:
+      type: object
+      description: What came back.
+      required:
+        - type
+        - payload
+        - lateAnswer
+        - decidedBy
+      properties:
+        type:
+          type:
+            - string
+            - 'null'
+          description: the kind of answer, or null.
+        payload:
+          type:
+            - object
+            - 'null'
+          additionalProperties: true
+          description: the answer, or null.
+        lateAnswer:
+          type: object
+          additionalProperties: true
+          description: an answer that came after the job was held. Evidence for the decision.
+        decidedBy:
+          type:
+            - string
+            - 'null'
+          description: who decided about the held job, or null.
+    ApiError:
+      type: object
+      description: Every refused call answers with this.
+      required:
+        - code
+        - message
+        - traceId
+        - fields
+      properties:
+        code:
+          $ref: '#/components/schemas/ErrorCode'
+          description: why, for programs.
+        message:
+          type: string
+          description: why, for people.
+        traceId:
+          type:
+            - string
+            - 'null'
+          description: finds the call in the traces and logs, or null.
+        fields:
+          type: object
+          additionalProperties:
+            type: string
+          description: problems per request field; empty unless the request is malformed.
+    Assignment:
+      type: object
+      description: A version that a runtime should run.
+      required:
+        - versionId
+        - poolId
+        - workerName
+        - versionNumber
+        - environment
+        - tenantId
+        - jobType
+        - language
+        - transport
+        - destination
+        - consumerGroup
+        - desiredState
+        - limits
+        - egressAllowlist
+        - camundaPermissions
+      properties:
+        versionId:
+          type: string
+          format: uuid
+        poolId:
+          type: string
+          format: uuid
+        workerName:
+          type: string
+        versionNumber:
+          type: integer
+          format: int32
+        environment:
+          type: string
+        tenantId:
+          type: string
+        jobType:
+          type: string
+        language:
+          $ref: '#/components/schemas/WorkerLanguage'
+        transport:
+          type: string
+        destination:
+          type: string
+        consumerGroup:
+          type: string
+        desiredState:
+          $ref: '#/components/schemas/DesiredState'
+          description: RUNNING, or DRAINING to finish the current jobs and stop.
+        limits:
+          $ref: '#/components/schemas/VersionLimits'
+        egressAllowlist:
+          type: array
+          items:
+            type: string
+        camundaPermissions:
+          type: array
+          items:
+            type: string
+    AuditView:
+      type: object
+      description: An entry of the audit log.
+      required:
+        - id
+        - occurredAt
+        - actor
+        - action
+        - subjectType
+        - subjectId
+        - detail
+      properties:
+        id:
+          type: integer
+          format: int64
+        occurredAt:
+          type: string
+          format: date-time
+        actor:
+          type: string
+        action:
+          type: string
+        subjectType:
+          type:
+            - string
+            - 'null'
+        subjectId:
+          type:
+            - string
+            - 'null'
+        detail:
+          type: object
+          additionalProperties: true
+    BpmnErrorRequest:
+      type: object
+      description: Reports a BPMN error.
+      required:
+        - lease
+        - error
+      properties:
+        lease:
+          $ref: '#/components/schemas/Lease'
+        error:
+          $ref: '#/components/schemas/BusinessError'
+    BuildResult:
+      type: object
+      description: The end of a compilation.
+      required:
+        - builderId
+      properties:
+        builderId:
+          type: string
+          minLength: 1
+        artifact:
+          type:
+            - string
+            - 'null'
+          contentEncoding: base64
+          description: the archive, or null after a failure.
+        log:
+          type:
+            - string
+            - 'null'
+          description: the compiler's messages.
+    BuildStatus:
+      type: string
+      description: How far the compilation of a version is.
+      enum:
+        - PENDING
+        - BUILDING
+        - READY
+        - FAILED
+    BuildTask:
+      type: object
+      description: A version to build.
+      required:
+        - versionId
+        - language
+        - sourceCode
+        - libraries
+      properties:
+        versionId:
+          type: string
+          format: uuid
+        language:
+          $ref: '#/components/schemas/WorkerLanguage'
+        sourceCode:
+          type: string
+        libraries:
+          type: object
+          additionalProperties:
+            type: string
+          description: exact versions of third-party libraries by name.
+    BusinessError:
+      type: object
+      description: The job ended in a BPMN error, caught by an error event in the process.
+      required:
+        - errorCode
+      properties:
+        errorCode:
+          type: string
+          minLength: 1
+          description: the code the error event waits for.
+        errorMessage:
+          type:
+            - string
+            - 'null'
+          description: shown in Operate.
+        variables:
+          type:
+            - object
+            - 'null'
+          additionalProperties: true
+          description: variables to write, or null.
+    ChannelRequest:
+      type: object
+      description: Where the worker wants to consume.
+      required:
+        - transport
+      properties:
+        transport:
+          type: string
+          minLength: 1
+          description: '`redis`, `kafka`, `rabbitmq`, `activemq` or a custom one.'
+        destination:
+          type:
+            - string
+            - 'null'
+          maxLength: 200
+          pattern: ^[A-Za-z0-9._:-]+$
+          description: topic, stream or queue; null to be assigned one per job type.
+        consumerGroup:
+          type:
+            - string
+            - 'null'
+          maxLength: 200
+          pattern: ^[A-Za-z0-9._:-]+$
+          description: consumer group; null for one with the name of the destination. On Kafka, job types that share a group also share its interruptions, whenever one of their workers
+            comes or goes.
+    ClaimBuildRequest:
+      type: object
+      description: Asks for something to build.
+      required:
+        - builderId
+        - language
+      properties:
+        builderId:
+          type: string
+          maxLength: 128
+          minLength: 1
+          description: names the builder. Only it may hand in the result.
+        language:
+          $ref: '#/components/schemas/WorkerLanguage'
+          description: the language it can build.
+    Command:
+      type: object
+      description: A command for Zeebe.
+      required:
+        - kind
+        - state
+        - attempts
+        - lastError
+        - createdAt
+      properties:
+        kind:
+          type: string
+        state:
+          type: string
+        attempts:
+          type: integer
+          format: int32
+        lastError:
+          type:
+            - string
+            - 'null'
+        createdAt:
+          type: string
+          format: date-time
+    CompleteRequest:
+      type: object
+      description: Finishes a job.
+      required:
+        - lease
+        - result
+      properties:
+        lease:
+          $ref: '#/components/schemas/Lease'
+        result:
+          $ref: '#/components/schemas/Completion'
+    Completion:
+      type: object
+      description: The job is done. Which fields are allowed depends on the kind of job; the orchestrator refuses the others with 422.
+      properties:
+        variables:
+          type:
+            - object
+            - 'null'
+          additionalProperties: true
+          description: variables to write to the process. Not allowed for task listeners.
+        businessId:
+          type:
+            - string
+            - 'null'
+          description: a business id for the process instance, or null.
+        taskResult:
+          oneOf:
+            - $ref: '#/components/schemas/TaskListenerResult'
+            - type: 'null'
+          description: the verdict of a user task listener, or null.
+        adHocResult:
+          oneOf:
+            - $ref: '#/components/schemas/AdHocResult'
+            - type: 'null'
+          description: the next steps of an ad-hoc sub-process, or null.
+    CreateGrantRequest:
+      type: object
+      description: Gives a principal a role. Null limits mean "all".
+      required:
+        - principalType
+        - principalId
+        - role
+      properties:
+        principalType:
+          $ref: '#/components/schemas/PrincipalType'
+        principalId:
+          type: string
+          minLength: 1
+        role:
+          $ref: '#/components/schemas/Role'
+        environment:
+          type:
+            - string
+            - 'null'
+        tenantId:
+          type:
+            - string
+            - 'null'
+        jobTypePattern:
+          type:
+            - string
+            - 'null'
+    CreateManagedWorkerRequest:
+      type: object
+      description: Adds a worker that will be written in the UI.
+      required:
+        - name
+        - environment
+        - tenantId
+        - jobType
+        - language
+      properties:
+        name:
+          type: string
+          maxLength: 255
+          minLength: 1
+        environment:
+          type: string
+          minLength: 1
+        tenantId:
+          type: string
+          minLength: 1
+        jobType:
+          type: string
+          minLength: 1
+        language:
+          $ref: '#/components/schemas/WorkerLanguage'
+        description:
+          type:
+            - string
+            - 'null'
+          maxLength: 1024
+    CreateOverrideRequest:
+      type: object
+      description: Pins a job type, or one process instance, to a pool for a while.
+      required:
+        - environment
+        - tenantId
+        - jobType
+        - poolId
+        - reason
+        - expiresAt
+      properties:
+        environment:
+          type: string
+          minLength: 1
+        tenantId:
+          type: string
+          minLength: 1
+        jobType:
+          type: string
+          minLength: 1
+        processInstanceKey:
+          type:
+            - string
+            - 'null'
+          pattern: ^\d+$
+        poolId:
+          type: string
+          format: uuid
+        strict:
+          type:
+            - boolean
+            - 'null'
+          description: whether jobs wait for the pool rather than go elsewhere when it is unavailable; null for no.
+        reason:
+          type: string
+          maxLength: 512
+          minLength: 1
+        expiresAt:
+          type: string
+          format: date-time
+    CreateRouteRequest:
+      type: object
+      description: Adds a route. Without targets it takes effect once a worker registers.
+      required:
+        - environment
+        - tenantId
+        - jobType
+        - headerMatchers
+        - settings
+        - targets
+      properties:
+        environment:
+          type: string
+          minLength: 1
+        tenantId:
+          type: string
+          minLength: 1
+        jobType:
+          type: string
+          minLength: 1
+        headerMatchers:
+          type: object
+          additionalProperties:
+            type: string
+        settings:
+          $ref: '#/components/schemas/RouteSettings'
+        targets:
+          type: array
+          items:
+            $ref: '#/components/schemas/TargetDto'
+    CreateTokenRequest:
+      type: object
+      description: Issues a token for a program.
+      required:
+        - name
+        - grants
+      properties:
+        name:
+          type: string
+          maxLength: 255
+          minLength: 1
+          description: what it is for.
+        expiresAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: when it stops working, or null.
+        grants:
+          type: array
+          items:
+            $ref: '#/components/schemas/TokenGrant'
+          minItems: 1
+          description: what it may do.
+    CreateUserRequest:
+      type: object
+      description: Adds a person who signs in with a password.
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+          maxLength: 128
+          minLength: 1
+        password:
+          type: string
+          minLength: 12
+          maxLength: 72
+        displayName:
+          type:
+            - string
+            - 'null'
+          maxLength: 255
+    CreateVersionRequest:
+      type: object
+      description: Adds a version. A version never changes afterwards.
+      required:
+        - sourceCode
+      properties:
+        sourceCode:
+          type: string
+          maxLength: 1000000
+          minLength: 1
+          description: the code.
+        libraries:
+          type:
+            - object
+            - 'null'
+          additionalProperties:
+            type: string
+          description: 'third-party libraries that the code imports, by name with an exact version: npm packages for JavaScript, such as `"date-fns": "4.1.0"`, and Maven artifacts for Scala, such as `"org.typelevel::cats-core": "2.13.0"`.'
+        transport:
+          type:
+            - string
+            - 'null'
+          maxLength: 32
+          minLength: 1
+          description: the broker that carries its jobs, such as `redis`, or null for the orchestrator's default. The runtimes need its address too.
+        limits:
+          oneOf:
+            - $ref: '#/components/schemas/VersionLimits'
+            - type: 'null'
+          description: what it may use, or null for the defaults.
+        egressAllowlist:
+          type:
+            - array
+            - 'null'
+          items:
+            type: string
+          description: hosts it may call over HTTP, such as `api.example.com`, `*.example.com` or `api.example.com:8443`.
+        camundaPermissions:
+          type:
+            - array
+            - 'null'
+          items:
+            type: string
+            minLength: 1
+          description: calls it may make through the Camunda gateway, such as `POST /messages/publication`. A `*` stands for one part of the path.
+        secrets:
+          type:
+            - object
+            - 'null'
+          additionalProperties:
+            type: string
+            format: uuid
+          description: secrets by the name the code uses.
+    Created:
+      type: object
+      description: The id of something new.
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          format: uuid
+    CreatedToken:
+      type: object
+      description: A new token. The secret is not stored and cannot be shown again.
+      required:
+        - id
+        - token
+      properties:
+        id:
+          type: string
+          format: uuid
+        token:
+          type: string
+    DecisionRequest:
+      type: object
+      description: Decides about a held job.
+      required:
+        - decision
+        - reason
+      properties:
+        decision:
+          $ref: '#/components/schemas/HoldDecision'
+          description: RERUN runs it again, COMPLETE finishes it with the given variables, FAIL leaves it as an incident.
+        variables:
+          type:
+            - object
+            - 'null'
+          additionalProperties: true
+          description: the result for COMPLETE.
+        reason:
+          type: string
+          maxLength: 512
+          minLength: 1
+          description: why, for the audit log.
+    DeliveryMode:
+      type: string
+      description: |-
+        Whether a message carries real work or only a copy for observation.
+
+        - `ACTIVE`: Real work: carries a lease token and must be answered.
+        - `SHADOW`: Dark-launch copy: has no lease token, and no answer to it is ever accepted.
+      enum:
+        - ACTIVE
+        - SHADOW
+    DeployRequest:
+      type: object
+      description: Deploys a version.
+      properties:
+        weightBp:
+          type:
+            - integer
+            - 'null'
+          format: int32
+          minimum: 0
+          maximum: 10000
+          description: its share of the traffic in basis points. Null gives it everything when nothing else serves the job type, and nothing otherwise.
+    DeployedPool:
+      type: object
+      description: The pool of a deployed version.
+      required:
+        - id
+        - desiredState
+        - workers
+      properties:
+        id:
+          type: string
+          format: uuid
+        desiredState:
+          $ref: '#/components/schemas/DesiredState'
+        workers:
+          type: integer
+          format: int32
+    DesiredState:
+      type: string
+      description: |-
+        What the orchestrator wants a worker to do.
+
+        - `RUNNING`: Take jobs.
+        - `DRAINING`: Stop taking jobs, finish the current ones, then leave.
+        - `STOPPED`: Stop. Answers are no longer accepted.
+      enum:
+        - RUNNING
+        - DRAINING
+        - STOPPED
+    DispatchDetail:
+      type: object
+      description: Everything about one run.
+      required:
+        - run
+        - runs
+        - steps
+        - commands
+        - answers
+      properties:
+        run:
+          $ref: '#/components/schemas/DispatchView'
+          description: the run.
+        runs:
+          type: array
+          items:
+            $ref: '#/components/schemas/DispatchView'
+          description: all runs of the same job, newest first.
+        steps:
+          type: array
+          items:
+            $ref: '#/components/schemas/Step'
+          description: run-once steps of the job.
+        commands:
+          type: array
+          items:
+            $ref: '#/components/schemas/Command'
+          description: commands sent to Zeebe.
+        answers:
+          oneOf:
+            - $ref: '#/components/schemas/Answers'
+            - type: 'null'
+          description: answers, or null when the caller may not see process data.
+    DispatchState:
+      type: string
+      description: |-
+        The life of one run of a job.
+
+        - `PENDING`: Stored, not yet confirmed by the broker.
+        - `PUBLISHED`: Stored by the broker, waiting for a worker.
+        - `CLAIMED`: A worker is running it.
+        - `SUSPECT`: The worker went silent. It may still come back.
+        - `HELD`: The outcome is unknown. A person decides.
+        - `SETTLING`: The answer is stored and owed to Zeebe.
+        - `COMPLETED`: Zeebe accepted the completion.
+        - `FAILED`: Zeebe accepted the failure, or a person chose to fail it.
+        - `ERROR_THROWN`: Zeebe accepted the BPMN error.
+        - `EXPIRED`: No worker claimed it in time.
+        - `LOST`: The worker was lost, and the job type is marked safe to repeat.
+        - `RERUN_APPROVED`: A person approved running the job again.
+        - `CANCELLED`: The job no longer exists in Zeebe, usually because its process was cancelled.
+        - `QUARANTINED`: Given up after too many attempts.
+      enum:
+        - PENDING
+        - PUBLISHED
+        - CLAIMED
+        - SUSPECT
+        - HELD
+        - SETTLING
+        - COMPLETED
+        - FAILED
+        - ERROR_THROWN
+        - EXPIRED
+        - LOST
+        - RERUN_APPROVED
+        - CANCELLED
+        - QUARANTINED
+    DispatchView:
+      type: object
+      description: A run in lists. Keys are text, because JavaScript loses digits of large numbers.
+      required:
+        - id
+        - environment
+        - tenantId
+        - jobType
+        - jobKey
+        - jobKind
+        - processInstanceKey
+        - bpmnProcessId
+        - elementId
+        - poolId
+        - attempt
+        - state
+        - workerId
+        - holdReason
+        - cancelRequested
+        - traceId
+        - createdAt
+        - claimedAt
+        - finishedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        environment:
+          type: string
+        tenantId:
+          type: string
+        jobType:
+          type: string
+        jobKey:
+          type: string
+        jobKind:
+          type: string
+        processInstanceKey:
+          type:
+            - string
+            - 'null'
+        bpmnProcessId:
+          type:
+            - string
+            - 'null'
+        elementId:
+          type:
+            - string
+            - 'null'
+        poolId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        attempt:
+          type: integer
+          format: int32
+        state:
+          $ref: '#/components/schemas/DispatchState'
+        workerId:
+          type:
+            - string
+            - 'null'
+        holdReason:
+          type:
+            - string
+            - 'null'
+        cancelRequested:
+          type: boolean
+        traceId:
+          type:
+            - string
+            - 'null'
+        createdAt:
+          type: string
+          format: date-time
+        claimedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        finishedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+    EffectBeginRequest:
+      type: object
+      description: Asks whether to do a step that must happen once.
+      required:
+        - lease
+        - beginToken
+      properties:
+        lease:
+          $ref: '#/components/schemas/Lease'
+          description: the lease.
+        beginToken:
+          type: string
+          minLength: 1
+          description: a random value. Repeat it when repeating a call that got no answer.
+    EffectBeginResponse:
+      type: object
+      description: Whether to do the step.
+      required:
+        - status
+        - result
+      properties:
+        status:
+          $ref: '#/components/schemas/EffectStatus'
+          description: what to do.
+        result:
+          description: the stored result when the step was done before, or null.
+    EffectFinishRequest:
+      type: object
+      description: Stores the result of a step, any JSON value or null.
+      required:
+        - lease
+      properties:
+        lease:
+          $ref: '#/components/schemas/Lease'
+        result: {}
+    EffectReleaseRequest:
+      type: object
+      description: Declares that a started step certainly did not happen.
+      required:
+        - lease
+      properties:
+        lease:
+          $ref: '#/components/schemas/Lease'
+    EffectStatus:
+      type: string
+      description: |-
+        The answer to beginning a step.
+
+        - `PROCEED`: Do the step now, then report its result.
+        - `ALREADY_DONE`: It was done before. Use the stored result.
+        - `IN_DOUBT`: It was started before and its outcome is unknown. The job is held; stop working on it.
+      enum:
+        - PROCEED
+        - ALREADY_DONE
+        - IN_DOUBT
+    EnvironmentView:
+      type: object
+      description: A Camunda environment.
+      required:
+        - name
+        - operateUrl
+      properties:
+        name:
+          type: string
+        operateUrl:
+          type:
+            - string
+            - 'null'
+    ErrorCode:
+      type: string
+      description: |-
+        Why a call was refused. Stable: clients may depend on these.
+
+        - `ROUTE_CONFLICT`: Something else already serves the job type.
+        - `FENCE_REJECT`: The worker id belongs to someone else, or was evicted.
+        - `DENY_GRANT`: The caller has no grant for this.
+        - `DENY_CAPABILITY`: The worker lacks something the job type needs.
+        - `STALE_LEASE`: The run is over, was replaced or belongs to another worker. Stop working on it.
+        - `ALREADY_CLAIMED`: Another worker claimed the job first. Skip the message.
+        - `NOT_CLAIMED`: Send a lease heartbeat before answering.
+        - `ALREADY_SETTLED`: A different answer was stored before.
+        - `ANSWER_NOT_ALLOWED`: This kind of job does not take this answer.
+        - `INVALID_REQUEST`: The request is malformed.
+        - `NOT_FOUND`: No such thing.
+        - `CONFLICT`: Someone else changed it first. Read it again.
+        - `OUTCOME_UNKNOWN`: A call with the same Idempotency-Key is running, or its outcome is unknown.
+        - `UNAUTHENTICATED`: Sign in first.
+        - `UPSTREAM_UNAVAILABLE`: Camunda or a broker cannot be reached.
+        - `INTERNAL`: A fault of the orchestrator.
+      enum:
+        - ROUTE_CONFLICT
+        - FENCE_REJECT
+        - DENY_GRANT
+        - DENY_CAPABILITY
+        - STALE_LEASE
+        - ALREADY_CLAIMED
+        - NOT_CLAIMED
+        - ALREADY_SETTLED
+        - ANSWER_NOT_ALLOWED
+        - INVALID_REQUEST
+        - NOT_FOUND
+        - CONFLICT
+        - OUTCOME_UNKNOWN
+        - UNAUTHENTICATED
+        - UPSTREAM_UNAVAILABLE
+        - INTERNAL
+    FailRequest:
+      type: object
+      description: Reports a technical failure.
+      required:
+        - lease
+        - failure
+      properties:
+        lease:
+          $ref: '#/components/schemas/Lease'
+        failure:
+          $ref: '#/components/schemas/Failure'
+    Failure:
+      type: object
+      description: The job failed for a technical reason.
+      properties:
+        retries:
+          type:
+            - integer
+            - 'null'
+          format: int32
+          minimum: 0
+          description: retries left, or null to use up one. With 0 an incident is raised.
+        retryBackoffMs:
+          type:
+            - integer
+            - 'null'
+          format: int64
+          minimum: 0
+          description: how long Zeebe waits before offering the job again, or null.
+        errorMessage:
+          type:
+            - string
+            - 'null'
+          description: shown in Operate.
+        variables:
+          type:
+            - object
+            - 'null'
+          additionalProperties: true
+          description: variables to write, or null.
+    Grant:
+      type: object
+      description: One permission.
+      required:
+        - role
+        - environment
+        - tenantId
+        - jobTypePattern
+      properties:
+        role:
+          $ref: '#/components/schemas/Role'
+          description: the role.
+        environment:
+          type:
+            - string
+            - 'null'
+          description: the environment, or null for all.
+        tenantId:
+          type:
+            - string
+            - 'null'
+          description: the tenant, or null for all.
+        jobTypePattern:
+          type:
+            - string
+            - 'null'
+          description: the job type, where `*` matches any text; null for all.
+    GrantView:
+      type: object
+      description: A permission in lists.
+      required:
+        - id
+        - principalType
+        - principalId
+        - role
+        - environment
+        - tenantId
+        - jobTypePattern
+        - createdBy
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        principalType:
+          $ref: '#/components/schemas/PrincipalType'
+        principalId:
+          type: string
+        role:
+          $ref: '#/components/schemas/Role'
+        environment:
+          type:
+            - string
+            - 'null'
+        tenantId:
+          type:
+            - string
+            - 'null'
+        jobTypePattern:
+          type:
+            - string
+            - 'null'
+        createdBy:
+          type:
+            - string
+            - 'null'
+        createdAt:
+          type: string
+          format: date-time
+    Guardrail:
+      type: object
+      description: When to take a canary back automatically. Rates are in basis points of the runs in the window.
+      required:
+        - enabled
+        - windowSeconds
+        - minSamples
+        - maxErrorBp
+        - maxFailBp
+        - maxLeaseTimeoutBp
+        - maxBrokerLag
+      properties:
+        enabled:
+          type: boolean
+          description: whether to watch.
+        windowSeconds:
+          type: integer
+          format: int32
+          minimum: 1
+          description: how far back to look.
+        minSamples:
+          type: integer
+          format: int32
+          minimum: 1
+          description: finished runs needed before judging.
+        maxErrorBp:
+          type: integer
+          format: int32
+          minimum: 0
+          description: BPMN errors.
+        maxFailBp:
+          type: integer
+          format: int32
+          minimum: 0
+          description: technical failures.
+        maxLeaseTimeoutBp:
+          type: integer
+          format: int32
+          minimum: 0
+          description: runs whose worker was lost or never claimed them.
+        maxBrokerLag:
+          type: integer
+          format: int64
+          minimum: 0
+          description: messages waiting for the canary.
+    HoldDecision:
+      type: string
+      description: What a person decided about a held job.
+      enum:
+        - RERUN
+        - COMPLETE
+        - FAIL
+    JobChangeRequest:
+      type: object
+      description: Changes the Zeebe job itself. The orchestrator extends the job's timeout by itself, so that is rarely needed.
+      required:
+        - lease
+      properties:
+        lease:
+          $ref: '#/components/schemas/Lease'
+          description: the lease.
+        retries:
+          type:
+            - integer
+            - 'null'
+          format: int32
+          minimum: 1
+          description: retries left, or null.
+        priority:
+          type:
+            - integer
+            - 'null'
+          format: int32
+          description: a new priority, or null.
+        timeoutMs:
+          type:
+            - integer
+            - 'null'
+          format: int64
+          minimum: 0
+          description: a new timeout counted from now, or null.
+    JobDetails:
+      type: object
+      description: 'Everything Zeebe says about the job beyond its routing data. Keys are JSON strings: they are 64-bit numbers, and JavaScript loses digits above 2^53.'
+      required:
+        - kind
+        - listenerEvent
+        - processInstanceKey
+        - rootProcessInstanceKey
+        - bpmnProcessId
+        - processDefinitionKey
+        - processDefinitionVersion
+        - elementId
+        - elementInstanceKey
+        - retries
+        - priority
+        - tags
+        - businessId
+        - physicalTenantId
+        - userTask
+        - documents
+      properties:
+        kind:
+          $ref: '#/components/schemas/JobKind'
+          description: what produced the job.
+        listenerEvent:
+          type: string
+          description: the listener event, such as `COMPLETING`; empty for ordinary jobs.
+        processInstanceKey:
+          type: string
+          pattern: ^\d+$
+          description: the process instance.
+        rootProcessInstanceKey:
+          type:
+            - string
+            - 'null'
+          pattern: ^\d+$
+          description: the top-level instance; null when the job came over gRPC, which does not carry it.
+        bpmnProcessId:
+          type: string
+          description: the BPMN process id.
+        processDefinitionKey:
+          type: string
+          pattern: ^\d+$
+          description: the deployed definition.
+        processDefinitionVersion:
+          type: integer
+          format: int32
+          description: the definition version.
+        elementId:
+          type: string
+          description: the BPMN element id.
+        elementInstanceKey:
+          type: string
+          pattern: ^\d+$
+          description: the element instance.
+        retries:
+          type: integer
+          format: int32
+          description: Zeebe retries left.
+        priority:
+          type: integer
+          format: int32
+          description: Zeebe job priority; higher runs first.
+        tags:
+          type: array
+          items:
+            type: string
+          description: process instance tags.
+        businessId:
+          type:
+            - string
+            - 'null'
+          description: the business id, or null.
+        physicalTenantId:
+          type:
+            - string
+            - 'null'
+          description: the physical tenant, or null.
+        userTask:
+          type:
+            - object
+            - 'null'
+          additionalProperties: true
+          description: user task data for task listeners, or null.
+        documents:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+          description: references to documents held in Camunda's document store.
+    JobEnvelope:
+      type: object
+      description: The message every worker receives, whatever the broker.
+      required:
+        - specVersion
+        - mode
+        - dispatchId
+        - leaseToken
+        - fencingEpoch
+        - attempt
+        - idempotencyKey
+        - environment
+        - tenantId
+        - jobType
+        - jobKey
+        - deadline
+        - lease
+        - job
+        - traceparent
+        - tracestate
+        - headers
+        - variables
+      properties:
+        specVersion:
+          type: string
+          description: the envelope version, `1`.
+        mode:
+          $ref: '#/components/schemas/DeliveryMode'
+          description: real work or a shadow copy.
+        dispatchId:
+          type: string
+          format: uuid
+          description: this run of the job. Every lease call names it.
+        leaseToken:
+          type:
+            - string
+            - 'null'
+          description: proves the caller received this message; null for shadow copies.
+        fencingEpoch:
+          type: integer
+          format: int64
+          description: rises with every run of the job, so answers of older runs are refused.
+        attempt:
+          type: integer
+          format: int32
+          description: 1 for the first run of the job.
+        idempotencyKey:
+          type: string
+          description: the same for every run of the job. Pass it to payment providers and other outside systems.
+        environment:
+          type: string
+          description: the Camunda environment.
+        tenantId:
+          type: string
+          description: the Camunda tenant.
+        jobType:
+          type: string
+          description: the BPMN job type.
+        jobKey:
+          type: string
+          pattern: ^\d+$
+          description: the Zeebe job key, as a JSON string.
+        deadline:
+          type: string
+          format: date-time
+          description: the claim deadline, repeated here for quick access.
+        lease:
+          $ref: '#/components/schemas/LeaseTerms'
+          description: the time limits.
+        job:
+          $ref: '#/components/schemas/JobDetails'
+          description: what Zeebe says about the job.
+        traceparent:
+          type:
+            - string
+            - 'null'
+          description: W3C trace context to continue, or null.
+        tracestate:
+          type:
+            - string
+            - 'null'
+          description: W3C trace state, or null.
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+          description: BPMN custom headers.
+        variables:
+          type: object
+          additionalProperties: true
+          description: process variables.
+    JobKind:
+      type: string
+      description: |-
+        What produced the job in Camunda. The kind decides which answers are allowed.
+
+        - `BPMN_ELEMENT`: A task or event: service, send, script, business rule, message throw or end.
+        - `EXECUTION_LISTENER`: An execution listener on any element.
+        - `TASK_LISTENER`: A user task listener, on the model or global.
+        - `AD_HOC_SUB_PROCESS`: An ad-hoc sub-process whose next steps a worker chooses.
+      enum:
+        - BPMN_ELEMENT
+        - EXECUTION_LISTENER
+        - TASK_LISTENER
+        - AD_HOC_SUB_PROCESS
+    JobTypeBinding:
+      type: object
+      description: A job type to serve.
+      required:
+        - jobType
+      properties:
+        jobType:
+          type: string
+          maxLength: 255
+          minLength: 1
+          description: the BPMN job type.
+        headerMatchers:
+          type:
+            - object
+            - 'null'
+          additionalProperties:
+            type: string
+          description: serve only jobs whose BPMN headers have exactly these values; null for all.
+    LanguageView:
+      type: object
+      description: A language of the UI, named in that language.
+      required:
+        - code
+        - nativeName
+      properties:
+        code:
+          type: string
+        nativeName:
+          type: string
+    Lease:
+      type: object
+      description: Proves that the caller received the job. Every lease call carries it.
+      required:
+        - workerId
+        - claimId
+        - leaseToken
+        - fencingEpoch
+      properties:
+        workerId:
+          type: string
+          minLength: 1
+          description: the registered worker.
+        claimId:
+          type: string
+          maxLength: 64
+          minLength: 1
+          description: a new random value for every message received, repeated in all calls about it. It keeps a message that the broker delivers twice from running twice.
+        leaseToken:
+          type: string
+          minLength: 1
+          description: from the job envelope.
+        fencingEpoch:
+          type: integer
+          format: int64
+          minimum: 1
+          description: from the job envelope.
+    LeaseHeartbeatRequest:
+      type: object
+      description: Claims a job, or extends the claim.
+      required:
+        - lease
+      properties:
+        lease:
+          $ref: '#/components/schemas/Lease'
+    LeaseHeartbeatResponse:
+      type: object
+      description: The lease is held.
+      required:
+        - leaseExpiresAt
+        - cancelRequested
+        - desiredState
+      properties:
+        leaseExpiresAt:
+          type: string
+          format: date-time
+          description: when it ends without another heartbeat.
+        cancelRequested:
+          type: boolean
+          description: 'the process was cancelled: stop working on the job.'
+        desiredState:
+          $ref: '#/components/schemas/DesiredState'
+          description: whether the worker should stop taking new jobs.
+    LeaseTerms:
+      type: object
+      description: The time limits a worker has to respect.
+      required:
+        - claimBy
+        - ttlSeconds
+        - heartbeatSeconds
+      properties:
+        claimBy:
+          type: string
+          format: date-time
+          description: the moment after which a claim is refused and the job is sent again.
+        ttlSeconds:
+          type: integer
+          format: int32
+          description: how long a lease lasts without a heartbeat.
+        heartbeatSeconds:
+          type: integer
+          format: int32
+          description: how often to send a heartbeat.
+    LoginRequest:
+      type: object
+      description: Signs a person in.
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+          minLength: 1
+        password:
+          type: string
+          minLength: 1
+    ManagedWorkerView:
+      type: object
+      description: A managed worker in lists.
+      required:
+        - id
+        - name
+        - environment
+        - tenantId
+        - jobType
+        - language
+        - description
+        - createdBy
+        - createdAt
+        - latestVersion
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        environment:
+          type: string
+        tenantId:
+          type: string
+        jobType:
+          type: string
+        language:
+          $ref: '#/components/schemas/WorkerLanguage'
+        description:
+          type:
+            - string
+            - 'null'
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        latestVersion:
+          type: integer
+          format: int32
+    MeView:
+      type: object
+      description: Who is signed in and what they may do.
+      required:
+        - type
+        - id
+        - name
+        - grants
+      properties:
+        type:
+          $ref: '#/components/schemas/PrincipalType'
+        id:
+          type: string
+        name:
+          type: string
+        grants:
+          type: array
+          items:
+            $ref: '#/components/schemas/Grant'
+    OverrideView:
+      type: object
+      description: A live pin.
+      required:
+        - id
+        - environment
+        - tenantId
+        - jobType
+        - processInstanceKey
+        - poolId
+        - strict
+        - reason
+        - expiresAt
+        - createdBy
+      properties:
+        id:
+          type: string
+          format: uuid
+        environment:
+          type: string
+        tenantId:
+          type: string
+        jobType:
+          type: string
+        processInstanceKey:
+          type:
+            - string
+            - 'null'
+        poolId:
+          type: string
+          format: uuid
+        strict:
+          type: boolean
+        reason:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+    PoolKind:
+      type: string
+      description: |-
+        Who runs the workers of a pool.
+
+        - `SELF_REGISTERED`: Workers that registered themselves.
+        - `MANAGED`: Workers written in the UI and run by the orchestrator's runtimes.
+      enum:
+        - SELF_REGISTERED
+        - MANAGED
+    PoolView:
+      type: object
+      description: A pool in lists. A version number is only there for workers written in the UI.
+      required:
+        - id
+        - environment
+        - tenantId
+        - jobType
+        - kind
+        - managedVersionId
+        - versionNumber
+        - transport
+        - destination
+        - consumerGroup
+        - desiredState
+        - available
+        - workers
+      properties:
+        id:
+          type: string
+          format: uuid
+        environment:
+          type: string
+        tenantId:
+          type: string
+        jobType:
+          type: string
+        kind:
+          $ref: '#/components/schemas/PoolKind'
+        managedVersionId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        versionNumber:
+          type:
+            - integer
+            - 'null'
+          format: int32
+        transport:
+          type: string
+        destination:
+          type: string
+        consumerGroup:
+          type:
+            - string
+            - 'null'
+        desiredState:
+          $ref: '#/components/schemas/DesiredState'
+        available:
+          type: boolean
+        workers:
+          type: array
+          items:
+            type: string
+    PrincipalType:
+      type: string
+      description: |-
+        Kinds of principals.
+
+        - `USER`: A person signing in with a password kept here.
+        - `OIDC_SUBJECT`: A person known by an identity provider.
+        - `OIDC_ROLE`: Everyone with a role in the identity provider.
+        - `TOKEN`: A program with a token issued here.
+      enum:
+        - USER
+        - OIDC_SUBJECT
+        - OIDC_ROLE
+        - TOKEN
+    Program:
+      type: object
+      description: What a runtime needs to run a version.
+      required:
+        - versionId
+        - artifact
+        - sha256
+        - secrets
+      properties:
+        versionId:
+          type: string
+          format: uuid
+        artifact:
+          type: string
+          contentEncoding: base64
+          description: 'what the builder made: a JavaScript module or a Scala archive.'
+        sha256:
+          type: string
+          description: the checksum of the artifact.
+        secrets:
+          type: object
+          additionalProperties:
+            type: string
+          description: secret values by the name the code uses.
+    Reencrypted:
+      type: object
+      description: How many secrets were encrypted again.
+      required:
+        - count
+      properties:
+        count:
+          type: integer
+          format: int32
+    RegisterRequest:
+      type: object
+      description: Registers a worker, or registers it again after a restart.
+      required:
+        - workerId
+        - environment
+        - tenantId
+        - jobTypes
+      properties:
+        workerId:
+          type: string
+          maxLength: 128
+          minLength: 1
+          pattern: ^[A-Za-z0-9._:-]+$
+          description: unique and stable per running instance.
+        environment:
+          type: string
+          minLength: 1
+          description: the Camunda environment.
+        tenantId:
+          type: string
+          minLength: 1
+          description: the Camunda tenant; `<default>` when tenants are not used.
+        jobTypes:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobTypeBinding'
+          minItems: 1
+          description: the job types it serves.
+        channel:
+          oneOf:
+            - $ref: '#/components/schemas/ChannelRequest'
+            - type: 'null'
+          description: where it consumes. Null to be assigned one.
+        capabilities:
+          type:
+            - array
+            - 'null'
+          items:
+            type: string
+          description: what it supports, such as `gpu`.
+        canary:
+          type:
+            - boolean
+            - 'null'
+          description: whether to run beside an existing version, starting with no traffic; null for no.
+        ownerEpoch:
+          type:
+            - integer
+            - 'null'
+          format: int64
+          description: the last known ownership number, to take over an id registered with another token; else null.
+        metadata:
+          type:
+            - object
+            - 'null'
+          additionalProperties:
+            type: string
+          description: free text shown in the UI, such as version and host.
+    RegisterResponse:
+      type: object
+      description: The worker is registered.
+      required:
+        - workerId
+        - ownerEpoch
+        - heartbeatIntervalSeconds
+        - subscriptions
+      properties:
+        workerId:
+          type: string
+          description: the worker.
+        ownerEpoch:
+          type: integer
+          format: int64
+          description: its ownership number. Send it with heartbeats.
+        heartbeatIntervalSeconds:
+          type: integer
+          format: int32
+          description: how often to send a worker heartbeat.
+        subscriptions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Subscription'
+          description: what to consume.
+    RegisterRuntimeRequest:
+      type: object
+      description: Registers a running version.
+      required:
+        - workerId
+      properties:
+        workerId:
+          type: string
+          maxLength: 128
+          minLength: 1
+        metadata:
+          type:
+            - object
+            - 'null'
+          additionalProperties:
+            type: string
+    RerunPolicy:
+      type: string
+      description: |-
+        What to do with a job whose worker was lost after starting it.
+
+        - `HOLD`: Hold it for a person. The default.
+        - `RERUN`: Run it again: the job type is marked safe to repeat.
+      enum:
+        - HOLD
+        - RERUN
+    Role:
+      type: string
+      description: |-
+        What a principal may do.
+
+        - `ADMIN`: Everything, on all environments it is granted for.
+        - `OPERATOR`: Drain, evict, route, deploy and decide about held jobs.
+        - `VIEWER`: Look.
+        - `WORKER`: Register workers and use the lease API.
+        - `RUNTIME`: Host managed workers. For the orchestrator's own runtimes.
+      enum:
+        - ADMIN
+        - OPERATOR
+        - VIEWER
+        - WORKER
+        - RUNTIME
+    RouteSettings:
+      type: object
+      description: The settings of a route.
+      required:
+        - allowFallback
+        - rerunPolicy
+        - fetchVariables
+        - requiredCapabilities
+        - leaseTtlSeconds
+        - reconnectGraceSeconds
+        - claimTimeoutSeconds
+        - zeebeTimeoutSeconds
+        - maxDispatchAttempts
+        - longRunningSeconds
+        - streamEnabled
+      properties:
+        allowFallback:
+          type: boolean
+          description: whether the fallback pool may be used.
+        rerunPolicy:
+          $ref: '#/components/schemas/RerunPolicy'
+          description: what to do when a worker is lost after it started a job. HOLD waits for a person; RERUN is only for work that is safe to repeat.
+        fetchVariables:
+          type: array
+          items:
+            type: string
+          description: process variables to send to workers; empty for all. Leave out personal data that workers don't need.
+        requiredCapabilities:
+          type: array
+          items:
+            type: string
+          description: what a worker must support.
+        leaseTtlSeconds:
+          type: integer
+          format: int32
+          minimum: 5
+          description: how long a lease lasts without a heartbeat.
+        reconnectGraceSeconds:
+          type: integer
+          format: int32
+          minimum: 0
+          description: how long a silent worker may take to come back.
+        claimTimeoutSeconds:
+          type: integer
+          format: int32
+          minimum: 1
+          description: how long a message may wait for a worker.
+        zeebeTimeoutSeconds:
+          type: integer
+          format: int32
+          minimum: 10
+          description: the job timeout asked of Zeebe; extended while the job runs.
+        maxDispatchAttempts:
+          type: integer
+          format: int32
+          minimum: 1
+          description: runs in a row that nobody claimed before the job becomes an incident.
+        longRunningSeconds:
+          type: integer
+          format: int32
+          minimum: 1
+          description: run time after which the job counts as unusually long. Only an alert.
+        streamEnabled:
+          type: boolean
+          description: whether Zeebe pushes jobs. Faster, but ignores job priority.
+    RouteView:
+      type: object
+      description: A route with everything the UI shows about it.
+      required:
+        - id
+        - environment
+        - tenantId
+        - jobType
+        - headerMatchers
+        - settings
+        - targets
+        - guardrail
+        - version
+        - updatedBy
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        environment:
+          type: string
+        tenantId:
+          type: string
+        jobType:
+          type: string
+        headerMatchers:
+          type: object
+          additionalProperties:
+            type: string
+        settings:
+          $ref: '#/components/schemas/RouteSettings'
+        targets:
+          type: array
+          items:
+            $ref: '#/components/schemas/TargetDto'
+        guardrail:
+          oneOf:
+            - $ref: '#/components/schemas/Guardrail'
+            - type: 'null'
+        version:
+          type: integer
+          format: int64
+        updatedBy:
+          type:
+            - string
+            - 'null'
+        updatedAt:
+          type: string
+          format: date-time
+    SaveSecretRequest:
+      type: object
+      description: Creates a secret, or replaces its value.
+      required:
+        - tenantId
+        - name
+        - value
+      properties:
+        tenantId:
+          type: string
+          minLength: 1
+        name:
+          type: string
+          maxLength: 128
+          minLength: 1
+          pattern: ^[A-Za-z0-9._-]+$
+        value:
+          type: string
+          maxLength: 65536
+          minLength: 1
+    SecretView:
+      type: object
+      description: A secret in lists. Its value is never shown again.
+      required:
+        - id
+        - tenantId
+        - name
+        - keyId
+        - updatedBy
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        tenantId:
+          type: string
+        name:
+          type: string
+        keyId:
+          type: string
+        updatedBy:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+    ServedPool:
+      type: object
+      description: A pool the worker belongs to.
+      required:
+        - poolId
+        - environment
+        - tenantId
+        - jobType
+        - transport
+        - destination
+      properties:
+        poolId:
+          type: string
+          format: uuid
+        environment:
+          type: string
+        tenantId:
+          type: string
+        jobType:
+          type: string
+        transport:
+          type: string
+        destination:
+          type: string
+    SignInMethods:
+      type: object
+      description: What the sign-in page offers.
+      required:
+        - basic
+        - oidcUrl
+        - oidcName
+      properties:
+        basic:
+          type: boolean
+          description: whether to show the user name and password form.
+        oidcUrl:
+          type:
+            - string
+            - 'null'
+          description: where the single sign-on button leads, or null.
+        oidcName:
+          type:
+            - string
+            - 'null'
+          description: its text, or null.
+    Step:
+      type: object
+      description: A run-once step.
+      required:
+        - name
+        - state
+        - startedAt
+        - doneAt
+      properties:
+        name:
+          type: string
+        state:
+          type: string
+        startedAt:
+          type: string
+          format: date-time
+        doneAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+    Subscription:
+      type: object
+      description: A channel to consume.
+      required:
+        - jobType
+        - poolId
+        - transport
+        - destination
+        - consumerGroup
+        - decision
+      properties:
+        jobType:
+          type: string
+          description: the job type.
+        poolId:
+          type: string
+          format: uuid
+          description: the pool joined.
+        transport:
+          type: string
+          description: the broker.
+        destination:
+          type: string
+          description: topic, stream or queue.
+        consumerGroup:
+          type: string
+          description: consumer group.
+        decision:
+          type: string
+          description: ACCEPT, MERGE_POOL or SPLIT_BY_WEIGHT.
+    SystemView:
+      type: object
+      description: What this installation has to offer.
+      required:
+        - environments
+        - transports
+        - traceUrl
+        - logsUrl
+      properties:
+        environments:
+          type: array
+          items:
+            $ref: '#/components/schemas/EnvironmentView'
+        transports:
+          type: array
+          items:
+            $ref: '#/components/schemas/TransportView'
+        traceUrl:
+          type:
+            - string
+            - 'null'
+        logsUrl:
+          type:
+            - string
+            - 'null'
+    TargetDto:
+      type: object
+      description: A pool in a route, with its share of the traffic in basis points.
+      required:
+        - poolId
+        - role
+        - weightBp
+      properties:
+        poolId:
+          type: string
+          format: uuid
+        role:
+          $ref: '#/components/schemas/TargetRole'
+        weightBp:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 10000
+    TargetRole:
+      type: string
+      description: |-
+        What a pool does in a route.
+
+        - `PRIMARY`: Normal traffic.
+        - `CANARY`: A new version receiving part of the traffic.
+        - `FALLBACK`: Used only when no primary or canary is available and the route allows it.
+        - `SHADOW`: Receives copies that are never answered.
+      enum:
+        - PRIMARY
+        - CANARY
+        - FALLBACK
+        - SHADOW
+    TaskCorrections:
+      type: object
+      description: Corrections to a user task. Null leaves a field as it is; an empty text or list clears it.
+      properties:
+        assignee:
+          type:
+            - string
+            - 'null'
+          description: the user.
+        dueDate:
+          type:
+            - string
+            - 'null'
+          description: ISO-8601 date and time.
+        followUpDate:
+          type:
+            - string
+            - 'null'
+          description: ISO-8601 date and time.
+        candidateUsers:
+          type:
+            - array
+            - 'null'
+          items:
+            type: string
+          description: users who may claim the task.
+        candidateGroups:
+          type:
+            - array
+            - 'null'
+          items:
+            type: string
+          description: groups who may claim the task.
+        priority:
+          type:
+            - integer
+            - 'null'
+          format: int32
+          description: 0 to 100.
+    TaskListenerResult:
+      type: object
+      description: What a user task listener decided. It either denies the change or corrects the task, never both.
+      properties:
+        denied:
+          type:
+            - boolean
+            - 'null'
+          description: whether to refuse the change. Possible for assigning, updating and completing. Null for no.
+        deniedReason:
+          type:
+            - string
+            - 'null'
+          description: why, or null.
+        corrections:
+          oneOf:
+            - $ref: '#/components/schemas/TaskCorrections'
+            - type: 'null'
+          description: changes to the task, or null.
+    TokenGrant:
+      type: object
+      description: One permission of the token. Null limits mean "all".
+      required:
+        - role
+      properties:
+        role:
+          $ref: '#/components/schemas/Role'
+        environment:
+          type:
+            - string
+            - 'null'
+        tenantId:
+          type:
+            - string
+            - 'null'
+        jobTypePattern:
+          type:
+            - string
+            - 'null'
+    TokenView:
+      type: object
+      description: A token in lists. Its secret part is shown once, when it is created.
+      required:
+        - id
+        - name
+        - prefix
+        - expiresAt
+        - revokedAt
+        - lastUsedAt
+        - createdBy
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        prefix:
+          type: string
+        expiresAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        revokedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        lastUsedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    TransportView:
+      type: object
+      description: A broker.
+      required:
+        - name
+        - healthy
+        - standard
+      properties:
+        name:
+          type: string
+        healthy:
+          type: boolean
+        standard:
+          type: boolean
+    UpdateRouteRequest:
+      type: object
+      description: Changes a route. The version is the one read before, so nobody overwrites a change they have not seen.
+      required:
+        - version
+        - settings
+        - targets
+      properties:
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+        settings:
+          $ref: '#/components/schemas/RouteSettings'
+        targets:
+          type: array
+          items:
+            $ref: '#/components/schemas/TargetDto'
+    UpdateUserRequest:
+      type: object
+      description: Changes a person. A null password keeps the current one.
+      required:
+        - enabled
+      properties:
+        displayName:
+          type:
+            - string
+            - 'null'
+          maxLength: 255
+        enabled:
+          type: boolean
+        password:
+          type:
+            - string
+            - 'null'
+          minLength: 12
+          maxLength: 72
+    UserView:
+      type: object
+      description: A person in lists.
+      required:
+        - id
+        - username
+        - displayName
+        - enabled
+        - locked
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        displayName:
+          type: string
+        enabled:
+          type: boolean
+        locked:
+          type: boolean
+    VersionLimits:
+      type: object
+      description: What the code of a version may use.
+      required:
+        - timeoutSeconds
+        - cpuSeconds
+        - heapMb
+        - outputKb
+        - concurrency
+      properties:
+        timeoutSeconds:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 86400
+          description: how long one job may run.
+        cpuSeconds:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 3600
+          description: processor time for one job.
+        heapMb:
+          type: integer
+          format: int32
+          minimum: 16
+          maximum: 2048
+          description: memory.
+        outputKb:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 1024
+          description: log output for one job.
+        concurrency:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 100
+          description: jobs at once per runtime.
+    VersionView:
+      type: object
+      description: A version.
+      required:
+        - id
+        - versionNumber
+        - sourceCode
+        - sourceSha256
+        - transport
+        - libraries
+        - limits
+        - egressAllowlist
+        - camundaPermissions
+        - secrets
+        - buildStatus
+        - buildLog
+        - pool
+        - createdBy
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        versionNumber:
+          type: integer
+          format: int32
+        sourceCode:
+          type:
+            - string
+            - 'null'
+          description: null in lists.
+        sourceSha256:
+          type: string
+        transport:
+          type: string
+          description: the broker that carries its jobs.
+        libraries:
+          type: object
+          additionalProperties:
+            type: string
+        limits:
+          $ref: '#/components/schemas/VersionLimits'
+        egressAllowlist:
+          type: array
+          items:
+            type: string
+        camundaPermissions:
+          type: array
+          items:
+            type: string
+        secrets:
+          type: object
+          additionalProperties:
+            type: string
+            format: uuid
+          description: secret ids by the name the code uses.
+        buildStatus:
+          $ref: '#/components/schemas/BuildStatus'
+        buildLog:
+          type:
+            - string
+            - 'null'
+        pool:
+          oneOf:
+            - $ref: '#/components/schemas/DeployedPool'
+            - type: 'null'
+          description: where it is deployed, or null.
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    WorkerHeartbeatRequest:
+      type: object
+      description: Shows that a worker is alive.
+      required:
+        - ownerEpoch
+      properties:
+        ownerEpoch:
+          type: integer
+          format: int64
+          minimum: 1
+          description: from registration.
+    WorkerHeartbeatResponse:
+      type: object
+      description: What the orchestrator wants.
+      required:
+        - state
+        - desiredState
+        - drainDeadline
+        - drainReason
+        - inFlight
+      properties:
+        state:
+          type: string
+          description: the worker's state.
+        desiredState:
+          $ref: '#/components/schemas/DesiredState'
+          description: what to do.
+        drainDeadline:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: when draining ends by force, or null.
+        drainReason:
+          type:
+            - string
+            - 'null'
+          description: 'why it drains or was stopped: REQUESTED, LEFT or LOST; else null. After LOST, register again.'
+        inFlight:
+          type: integer
+          format: int64
+          description: jobs the worker holds, as the orchestrator sees it.
+    WorkerLanguage:
+      type: string
+      description: |-
+        Languages of workers written in the UI.
+
+        - `JAVASCRIPT`: A module, bundled with the libraries it imports.
+        - `SCALA`: An object that extends `Worker`, compiled together with the Maven artifacts it uses.
+      enum:
+        - JAVASCRIPT
+        - SCALA
+    WorkerState:
+      type: string
+      description: |-
+        The life of a worker: REGISTERED, ACTIVE and DEGRADED, DRAINING, DRAINED, EVICTED.
+
+        - `REGISTERED`: Known, but not yet heard from.
+        - `ACTIVE`: Sending heartbeats.
+        - `DEGRADED`: Heartbeats are late. Still receives work, because the broker shares it among the pool.
+        - `DRAINING`: Gets no new work and finishes what it has.
+        - `DRAINED`: Finished everything.
+        - `EVICTED`: Fenced off. Its answers are refused.
+      enum:
+        - REGISTERED
+        - ACTIVE
+        - DEGRADED
+        - DRAINING
+        - DRAINED
+        - EVICTED
+    WorkerView:
+      type: object
+      description: A worker in lists.
+      required:
+        - id
+        - owner
+        - state
+        - capabilities
+        - metadata
+        - registeredAt
+        - lastHeartbeatAt
+        - drainDeadline
+        - drainReason
+        - inFlight
+        - pools
+      properties:
+        id:
+          type: string
+        owner:
+          type: string
+        state:
+          $ref: '#/components/schemas/WorkerState'
+        capabilities:
+          type: array
+          items:
+            type: string
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+        registeredAt:
+          type: string
+          format: date-time
+        lastHeartbeatAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        drainDeadline:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        drainReason:
+          type:
+            - string
+            - 'null'
+        inFlight:
+          type: integer
+          format: int64
+        pools:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServedPool'

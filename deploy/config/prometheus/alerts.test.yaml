@@ -1,0 +1,78 @@
+# Checks the alerts: scripts/check-config
+rule_files: [alerts.yaml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - { series: 'zeebe_orch_jobs{environment="default", tenant="a", job_type="charge", state="HELD"}', values: "0 0 2 2 2 0" }
+      - { series: 'zeebe_orch_jobs{environment="default", tenant="a", job_type="charge", state="CLAIMED"}', values: "9x5" }
+    alert_rule_test:
+      - { eval_time: 1m, alertname: JobsWaitForADecision, exp_alerts: [] }
+      - eval_time: 4m
+        alertname: JobsWaitForADecision
+        exp_alerts:
+          - exp_labels: { severity: critical, environment: default, tenant: a, job_type: charge }
+            exp_annotations:
+              summary: "Jobs of charge wait for a decision"
+              description: "2 jobs of charge have an unknown outcome. Decide in the UI under Jobs whether they run again."
+      - { eval_time: 5m, alertname: JobsWaitForADecision, exp_alerts: [] }
+  # the counter is there from the start, so the first lost worker counts
+  - interval: 1m
+    input_series:
+      - { series: 'zeebe_orch_lease_events_total{event="WORKER_LOST"}', values: "0 0 1 1 1" }
+      - { series: 'zeebe_orch_lease_events_total{event="SUSPECT"}', values: "0 5 9 9 9" }
+    alert_rule_test:
+      - { eval_time: 1m, alertname: WorkersLost, exp_alerts: [] }
+      - eval_time: 3m
+        alertname: WorkersLost
+        exp_alerts:
+          - exp_labels: { severity: warning, event: WORKER_LOST }
+            exp_annotations:
+              summary: "A worker went silent during a job"
+              description: "A worker stopped answering in the middle of a job. The job is held, or runs again if its type is marked safe."
+  - interval: 1m
+    input_series:
+      - { series: 'zeebe_orch_canary_rollbacks_total{environment="default", tenant="a", job_type="charge"}', values: "0 0 1 1" }
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: CanaryRolledBack
+        exp_alerts:
+          - exp_labels: { severity: warning, environment: default, tenant: a, job_type: charge }
+            exp_annotations:
+              summary: "The canary of charge was taken out of traffic"
+              description: "The new version of charge failed too often or fell behind."
+  - interval: 1m
+    input_series:
+      - { series: 'zeebe_orch_broker_up{transport="kafka"}', values: "1 1 0 0 0" }
+      - { series: 'zeebe_orch_broker_up{transport="redis"}', values: "1x4" }
+      - { series: 'zeebe_orch_outbox_oldest_seconds', values: "0 0 61 121 181" }
+      - { series: 'zeebe_orch_settle_oldest_seconds', values: "0x4" }
+      - { series: 'up{job="orchestrator", instance="a"}', values: "1x4" }
+      - { series: 'up{job="camunda", instance="c"}', values: "1 1 0 0 0" }
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: BrokerDown
+        exp_alerts:
+          - exp_labels: { severity: critical, transport: kafka }
+            exp_annotations: { summary: "The broker kafka does not answer", description: "Jobs stay in the database until it is back." }
+      - eval_time: 4m
+        alertname: PublishingBehind
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations: { summary: "Jobs do not reach the broker", description: "The oldest job has waited 3m 1s for its broker." }
+      - { eval_time: 4m, alertname: ZeebeDoesNotAcceptResults, exp_alerts: [] }
+      - { eval_time: 4m, alertname: OrchestratorDown, exp_alerts: [] }
+      - eval_time: 3m
+        alertname: CamundaDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: camunda, instance: c }
+            exp_annotations: { summary: "Camunda does not answer", description: "Prometheus cannot reach c." }
+  # it is down when nobody can say that it is up
+  - interval: 1m
+    input_series: [ { series: 'up{job="camunda", instance="c"}', values: "1x4" } ]
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: OrchestratorDown
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations: { summary: "The orchestrator does not answer", description: "No jobs are handed out or settled. Running workers keep their results and deliver them later." }

@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="0001-create-app-user" author="zeebe-orch">
+        <createTable tableName="app_user" remarks="People who sign in with a username and password">
+            <column name="id" type="UUID" defaultValueComputed="gen_random_uuid()">
+                <constraints primaryKey="true" primaryKeyName="pk_app_user" nullable="false"/>
+            </column>
+            <column name="username" type="VARCHAR(128)">
+                <constraints nullable="false" unique="true" uniqueConstraintName="ux_app_user_username"/>
+            </column>
+            <column name="password_hash" type="VARCHAR(128)" remarks="BCrypt">
+                <constraints nullable="false"/>
+            </column>
+            <column name="display_name" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="enabled" type="BOOLEAN" defaultValueBoolean="true">
+                <constraints nullable="false"/>
+            </column>
+            <column name="failed_attempts" type="INT" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="locked_until" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="created_at" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+            <column name="updated_at" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="0001-create-worker-token" author="zeebe-orch">
+        <createTable tableName="worker_token" remarks="Orchestrator-issued bearer tokens. Only the SHA-256 hash is kept">
+            <column name="id" type="UUID" defaultValueComputed="gen_random_uuid()">
+                <constraints primaryKey="true" primaryKeyName="pk_worker_token" nullable="false"/>
+            </column>
+            <column name="name" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="token_hash" type="BYTEA">
+                <constraints nullable="false" unique="true" uniqueConstraintName="ux_worker_token_token_hash"/>
+            </column>
+            <column name="token_prefix" type="VARCHAR(16)" remarks="First characters, so a person can tell tokens apart">
+                <constraints nullable="false"/>
+            </column>
+            <column name="expires_at" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="revoked_at" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="last_used_at" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="created_by" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_at" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="0001-create-access-grant" author="zeebe-orch">
+        <createTable tableName="access_grant" remarks="What a principal may do. An asterisk matches everything">
+            <column name="id" type="UUID" defaultValueComputed="gen_random_uuid()">
+                <constraints primaryKey="true" primaryKeyName="pk_access_grant" nullable="false"/>
+            </column>
+            <column name="principal_type" type="VARCHAR(16)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="principal_id" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="role" type="VARCHAR(16)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="environment" type="VARCHAR(64)" defaultValue="*">
+                <constraints nullable="false"/>
+            </column>
+            <column name="tenant_id" type="VARCHAR(255)" defaultValue="*">
+                <constraints nullable="false"/>
+            </column>
+            <column name="job_type_pattern" type="VARCHAR(255)" defaultValue="*">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_by" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_at" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <sql>ALTER TABLE access_grant ADD CONSTRAINT ck_access_grant_principal_type CHECK (principal_type IN ('USER', 'OIDC_SUBJECT', 'OIDC_ROLE', 'TOKEN'))</sql>
+        <sql>ALTER TABLE access_grant ADD CONSTRAINT ck_access_grant_role CHECK (role IN ('ADMIN', 'OPERATOR', 'VIEWER', 'WORKER', 'RUNTIME'))</sql>
+        <addUniqueConstraint tableName="access_grant" constraintName="ux_access_grant_scope" columnNames="principal_type, principal_id, role, environment, tenant_id, job_type_pattern"/>
+        <rollback>
+            <dropTable tableName="access_grant"/>
+        </rollback>
+    </changeSet>
+
+    <!-- Layout is fixed by Spring Session JDBC (schema-postgresql.sql) -->
+    <changeSet id="0001-create-spring-session" author="zeebe-orch">
+        <createTable tableName="spring_session">
+            <column name="primary_id" type="CHAR(36)"><constraints primaryKey="true" primaryKeyName="spring_session_pk" nullable="false"/></column>
+            <column name="session_id" type="CHAR(36)"><constraints nullable="false"/></column>
+            <column name="creation_time" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="last_access_time" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="max_inactive_interval" type="INT"><constraints nullable="false"/></column>
+            <column name="expiry_time" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="principal_name" type="VARCHAR(100)"/>
+        </createTable>
+        <createIndex tableName="spring_session" indexName="spring_session_ix1" unique="true"><column name="session_id"/></createIndex>
+        <createIndex tableName="spring_session" indexName="spring_session_ix2"><column name="expiry_time"/></createIndex>
+        <createIndex tableName="spring_session" indexName="spring_session_ix3"><column name="principal_name"/></createIndex>
+        <createTable tableName="spring_session_attributes">
+            <column name="session_primary_id" type="CHAR(36)">
+                <constraints nullable="false" foreignKeyName="spring_session_attributes_fk" referencedTableName="spring_session" referencedColumnNames="primary_id" deleteCascade="true"/>
+            </column>
+            <column name="attribute_name" type="VARCHAR(200)"><constraints nullable="false"/></column>
+            <column name="attribute_bytes" type="BYTEA"><constraints nullable="false"/></column>
+        </createTable>
+        <addPrimaryKey tableName="spring_session_attributes" constraintName="spring_session_attributes_pk" columnNames="session_primary_id, attribute_name"/>
+    </changeSet>
+
+</databaseChangeLog>

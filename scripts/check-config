@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Checks the Compose files and every monitoring configuration with the tool it belongs to. Needs only Docker.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+config="$PWD/deploy/config" failed=0
+
+image() { grep -oE "$1:[^ ]+" deploy/compose/compose.observability.yaml | head -n 1; }
+
+check() {
+  local name=$1 output
+  shift
+  if output=$("$@" 2>&1); then echo "ok   $name"; else echo "FAIL $name"; echo "$output" | tail -n 20; failed=1; fi
+}
+
+compose() { docker compose --project-directory deploy/compose --env-file deploy/compose/.env "$@" --profile '*' config -q; }
+
+[[ -e deploy/compose/.env ]] || scripts/dev-env > /dev/null
+files=(-f deploy/compose/compose.yaml)
+check "compose.yaml" compose "${files[@]}"
+check "compose.observability.yaml alone" compose -f deploy/compose/compose.observability.yaml
+files+=(-f deploy/compose/compose.observability.yaml -f deploy/compose/compose.logs.yaml)
+check "all Compose files together" compose "${files[@]}"
+prometheus=(docker run --rm --entrypoint promtool -v "$config/prometheus:/p:ro" "$(image prom/prometheus)")
+check "Prometheus" "${prometheus[@]}" check config /p/prometheus.yaml
+check "alerts" "${prometheus[@]}" test rules /p/alerts.test.yaml
+check "collector" docker run --rm -e ENVIRONMENT=dev -v "$config/otel-collector.yaml:/c.yaml:ro" "$(image otel/opentelemetry-collector-contrib)" validate --config=/c.yaml
+check "Loki" docker run --rm -e LOGS_RETENTION=168h -v "$config/loki.yaml:/l.yaml:ro" "$(image grafana/loki)" -config.file=/l.yaml -config.expand-env=true -verify-config
+exit $failed

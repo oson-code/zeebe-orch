@@ -1,0 +1,270 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="0006-create-job-fence" author="zeebe-orch">
+        <createTable tableName="job_fence" remarks="One row per Zeebe job. Its row lock serialises every decision about that job">
+            <column name="environment" type="VARCHAR(64)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="job_key" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="epoch" type="BIGINT" defaultValueNumeric="0" remarks="Only ever rises">
+                <constraints nullable="false"/>
+            </column>
+            <column name="unclaimed_attempts" type="INT" defaultValueNumeric="0" remarks="Dispatches in a row that no worker claimed">
+                <constraints nullable="false"/>
+            </column>
+            <column name="updated_at" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addPrimaryKey tableName="job_fence" constraintName="pk_job_fence" columnNames="environment, job_key"/>
+        <createIndex tableName="job_fence" indexName="ix_job_fence_age"><column name="updated_at"/></createIndex>
+    </changeSet>
+
+    <changeSet id="0006-create-dispatch" author="zeebe-orch">
+        <createTable tableName="dispatch" remarks="One run of a job by one worker">
+            <column name="id" type="UUID" defaultValueComputed="gen_random_uuid()">
+                <constraints primaryKey="true" primaryKeyName="pk_dispatch" nullable="false"/>
+            </column>
+            <column name="environment" type="VARCHAR(64)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="tenant_id" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="job_type" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="job_key" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="job_kind" type="VARCHAR(32)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="listener_event" type="VARCHAR(32)"/>
+            <column name="process_instance_key" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="bpmn_process_id" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="element_id" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="element_instance_key" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="retries" type="INT" remarks="Zeebe retries left when offered">
+                <constraints nullable="false"/>
+            </column>
+            <column name="route_id" type="UUID">
+                <constraints nullable="false"/>
+            </column>
+            <column name="route_version" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="pool_id" type="UUID">
+                <constraints nullable="false" foreignKeyName="fk_dispatch_pool_id" referencedTableName="worker_pool" referencedColumnNames="id"/>
+            </column>
+            <column name="attempt" type="INT" remarks="1 for the first run of the job">
+                <constraints nullable="false"/>
+            </column>
+            <column name="fencing_epoch" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="lease_token_hash" type="BYTEA">
+                <constraints nullable="false"/>
+            </column>
+            <column name="native_lease_token" type="VARCHAR(255)" remarks="Zeebe's own token. Never leaves the orchestrator"/>
+            <column name="state" type="VARCHAR(16)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="holder_worker_id" type="VARCHAR(128)"/>
+            <column name="holder_claim_id" type="VARCHAR(64)" remarks="Chosen by the worker for each delivery, so a message delivered twice to one worker runs once"/>
+            <column name="rerun_policy" type="VARCHAR(8)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="lease_ttl_seconds" type="INT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="reconnect_grace_seconds" type="INT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="zeebe_timeout_seconds" type="INT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="claim_deadline" type="TIMESTAMP WITH TIME ZONE">
+                <constraints nullable="false"/>
+            </column>
+            <column name="lease_expires_at" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="grace_deadline" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="zeebe_deadline" type="TIMESTAMP WITH TIME ZONE">
+                <constraints nullable="false"/>
+            </column>
+            <column name="next_renewal_at" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="now()" remarks="Keeps two replicas from extending the same Zeebe lock at once">
+                <constraints nullable="false"/>
+            </column>
+            <column name="cancel_requested" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="result_type" type="VARCHAR(16)"/>
+            <column name="result_payload" type="JSONB"/>
+            <column name="result_fingerprint" type="VARCHAR(64)" remarks="Tells a repeated answer from a different one"/>
+            <column name="late_result" type="JSONB" remarks="Rejected answer of a lost worker, kept as evidence"/>
+            <column name="hold_reason" type="VARCHAR(512)"/>
+            <column name="incident_raised" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="decided_by" type="VARCHAR(255)"/>
+            <column name="traceparent" type="VARCHAR(64)"/>
+            <column name="tracestate" type="VARCHAR(512)"/>
+            <column name="previous_dispatch_id" type="UUID"/>
+            <column name="created_at" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+            <column name="published_at" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="claimed_at" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="finished_at" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="updated_at" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <sql>ALTER TABLE dispatch ADD CONSTRAINT ck_dispatch_state CHECK (state IN ('PENDING', 'PUBLISHED', 'CLAIMED', 'SUSPECT', 'HELD', 'SETTLING', 'COMPLETED', 'FAILED', 'ERROR_THROWN', 'EXPIRED', 'LOST', 'RERUN_APPROVED', 'CANCELLED', 'QUARANTINED'))</sql>
+        <sql>ALTER TABLE dispatch ADD CONSTRAINT ck_dispatch_rerun_policy CHECK (rerun_policy IN ('HOLD', 'RERUN'))</sql>
+        <!-- the guarantee behind "no accidental reruns": a job has at most one live run -->
+        <sql>CREATE UNIQUE INDEX ux_dispatch_live_job ON dispatch (environment, job_key) WHERE state IN ('PENDING', 'PUBLISHED', 'CLAIMED', 'SUSPECT', 'HELD', 'SETTLING')</sql>
+        <sql>CREATE INDEX ix_dispatch_claim_deadline ON dispatch (claim_deadline) WHERE state IN ('PENDING', 'PUBLISHED')</sql>
+        <sql>CREATE INDEX ix_dispatch_lease_expiry ON dispatch (lease_expires_at) WHERE state = 'CLAIMED'</sql>
+        <sql>CREATE INDEX ix_dispatch_grace ON dispatch (grace_deadline) WHERE state = 'SUSPECT'</sql>
+        <sql>CREATE INDEX ix_dispatch_zeebe_deadline ON dispatch (zeebe_deadline) WHERE state IN ('PENDING', 'PUBLISHED', 'CLAIMED', 'SUSPECT', 'HELD', 'SETTLING')</sql>
+        <sql>CREATE INDEX ix_dispatch_holder ON dispatch (holder_worker_id) WHERE state IN ('PENDING', 'PUBLISHED', 'CLAIMED', 'SUSPECT', 'HELD', 'SETTLING')</sql>
+        <sql>CREATE INDEX ix_dispatch_pool_live ON dispatch (pool_id) WHERE state IN ('PENDING', 'PUBLISHED', 'CLAIMED', 'SUSPECT', 'HELD', 'SETTLING')</sql>
+        <createIndex tableName="dispatch" indexName="ix_dispatch_job"><column name="environment"/><column name="job_key"/><column name="fencing_epoch"/></createIndex>
+        <createIndex tableName="dispatch" indexName="ix_dispatch_pool_finished"><column name="pool_id"/><column name="finished_at"/></createIndex>
+        <createIndex tableName="dispatch" indexName="ix_dispatch_created"><column name="created_at"/></createIndex>
+        <rollback>
+            <dropTable tableName="dispatch"/>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="0006-create-dispatch-outbox" author="zeebe-orch">
+        <createTable tableName="dispatch_outbox" remarks="Messages waiting for the broker. A row is deleted once published, so variables don't stay here">
+            <column name="id" type="UUID" defaultValueComputed="gen_random_uuid()">
+                <constraints primaryKey="true" primaryKeyName="pk_dispatch_outbox" nullable="false"/>
+            </column>
+            <column name="dispatch_id" type="UUID" remarks="Empty for a shadow copy">
+                <constraints foreignKeyName="fk_dispatch_outbox_dispatch_id" referencedTableName="dispatch" referencedColumnNames="id" deleteCascade="true"/>
+            </column>
+            <column name="transport" type="VARCHAR(32)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="destination" type="VARCHAR(512)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="envelope" type="JSONB">
+                <constraints nullable="false"/>
+            </column>
+            <column name="attempts" type="INT" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="next_attempt_at" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+            <column name="last_error" type="VARCHAR(1024)"/>
+            <column name="created_at" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <createIndex tableName="dispatch_outbox" indexName="ix_dispatch_outbox_due"><column name="next_attempt_at"/></createIndex>
+    </changeSet>
+
+    <changeSet id="0006-create-settle-command" author="zeebe-orch">
+        <createTable tableName="settle_command" remarks="Commands owed to Zeebe">
+            <column name="id" type="UUID" defaultValueComputed="gen_random_uuid()">
+                <constraints primaryKey="true" primaryKeyName="pk_settle_command" nullable="false"/>
+            </column>
+            <column name="dispatch_id" type="UUID">
+                <constraints nullable="false" foreignKeyName="fk_settle_command_dispatch_id" referencedTableName="dispatch" referencedColumnNames="id" deleteCascade="true"/>
+            </column>
+            <column name="kind" type="VARCHAR(16)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="payload" type="JSONB" defaultValue="{}">
+                <constraints nullable="false"/>
+            </column>
+            <column name="state" type="VARCHAR(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="attempts" type="INT" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="next_attempt_at" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+            <column name="last_error" type="VARCHAR(1024)"/>
+            <column name="created_at" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+            <column name="done_at" type="TIMESTAMP WITH TIME ZONE"/>
+        </createTable>
+        <sql>ALTER TABLE settle_command ADD CONSTRAINT ck_settle_command_kind CHECK (kind IN ('COMPLETE', 'FAIL', 'THROW_ERROR', 'HAND_BACK', 'RAISE_INCIDENT', 'REOPEN'))</sql>
+        <sql>ALTER TABLE settle_command ADD CONSTRAINT ck_settle_command_state CHECK (state IN ('PENDING', 'SENDING', 'OFFERED_AGAIN', 'WAITING_ACTIVATION', 'DONE'))</sql>
+        <sql>CREATE INDEX ix_settle_command_due ON settle_command (next_attempt_at) WHERE state IN ('PENDING', 'SENDING', 'OFFERED_AGAIN')</sql>
+        <sql>CREATE INDEX ix_settle_command_waiting ON settle_command (dispatch_id) WHERE state = 'WAITING_ACTIVATION'</sql>
+        <createIndex tableName="settle_command" indexName="ix_settle_command_dispatch"><column name="dispatch_id"/></createIndex>
+        <rollback>
+            <dropTable tableName="settle_command"/>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="0006-create-effect-journal" author="zeebe-orch">
+        <createTable tableName="effect_journal" remarks="Steps that must run once per job, across all its runs">
+            <column name="environment" type="VARCHAR(64)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="job_key" type="BIGINT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="name" type="VARCHAR(128)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="state" type="VARCHAR(8)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="result" type="JSONB"/>
+            <column name="begin_token" type="VARCHAR(64)" remarks="Lets the same caller repeat a begin call that lost its answer">
+                <constraints nullable="false"/>
+            </column>
+            <column name="dispatch_id" type="UUID">
+                <constraints nullable="false"/>
+            </column>
+            <column name="started_at" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+            <column name="done_at" type="TIMESTAMP WITH TIME ZONE"/>
+        </createTable>
+        <addPrimaryKey tableName="effect_journal" constraintName="pk_effect_journal" columnNames="environment, job_key, name"/>
+        <sql>ALTER TABLE effect_journal ADD CONSTRAINT ck_effect_journal_state CHECK (state IN ('STARTED', 'DONE'))</sql>
+        <rollback>
+            <dropTable tableName="effect_journal"/>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="0006-create-scheduler-state" author="zeebe-orch">
+        <createTable tableName="scheduler_state" remarks="When each background task last ran. A gap means the orchestrator was down">
+            <column name="name" type="VARCHAR(64)">
+                <constraints primaryKey="true" primaryKeyName="pk_scheduler_state" nullable="false"/>
+            </column>
+            <column name="last_run_at" type="TIMESTAMP WITH TIME ZONE">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+</databaseChangeLog>

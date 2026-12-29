@@ -1,0 +1,21 @@
+{
+  "name": "zeebe-orch-js-builder",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Bundles workers written in JavaScript with the libraries they import",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node src/main.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "buffer": "6.0.3",
+    "core-js-pure": "3.52.0",
+    "esbuild": "0.28.2",
+    "events": "3.3.0",
+    "path-browserify": "1.0.1",
+    "util": "0.12.5"
+  }
+}

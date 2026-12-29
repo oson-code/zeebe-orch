@@ -1,0 +1,271 @@
+# zeebe-orch with everything it needs. Create .env first: scripts/dev-env
+#
+#   docker compose up -d                              the orchestrator, the UI, the runtimes and a local Camunda
+#   docker compose -f compose.yaml -f compose.observability.yaml -f compose.logs.yaml up -d
+#                                                     the same with Grafana, metrics, traces and logs
+#
+# COMPOSE_PROFILES in .env adds parts: camunda, brokers (Kafka, RabbitMQ and ActiveMQ), oidc (Keycloak).
+# Ports are open on this machine only. One machine is no high availability: see docs/operations.md.
+name: zeebe-orch
+
+x-program: &program
+  restart: unless-stopped
+  init: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-tracing: &tracing
+  # compose.logs.yaml turns this on
+  MANAGEMENT_TRACING_EXPORT_OTLP_ENABLED: ${TRACING_ENABLED:-false}
+  OTEL_TRACES_ENDPOINT: ${OTEL_TRACES_ENDPOINT:-http://otel-collector:4318/v1/traces}
+  TRACING_SAMPLING: ${TRACING_SAMPLING:-1.0}
+
+services:
+  orchestrator:
+    <<: *program
+    image: zeebe-orch/orchestrator:${ZEEBE_ORCH_VERSION:-dev}
+    build:
+      context: ../../orchestrator-app/target
+      dockerfile: ../../deploy/docker/java-app/Dockerfile
+      args: { JAR: "orchestrator-app-*-exec.jar" }
+    ports:
+      - 127.0.0.1:${API_PORT:-28080}:8080
+      - 127.0.0.1:${GRPC_PORT:-28090}:9090
+    environment:
+      <<: *tracing
+      DATABASE_URL: jdbc:postgresql://postgres:5432/zeebe_orch
+      DATABASE_USER: zeebe_orch
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/dev-env first}
+      REDIS_URI: redis://:${REDIS_PASSWORD:?run scripts/dev-env first}@redis:6379
+      FIRST_ADMIN_USERNAME: ${FIRST_ADMIN_USERNAME:-admin}
+      FIRST_ADMIN_PASSWORD: ${FIRST_ADMIN_PASSWORD:?run scripts/dev-env first}
+      RUNTIME_TOKEN: ${RUNTIME_TOKEN:?run scripts/dev-env first}
+      SECRETS_ACTIVE_KEY: main
+      SECRETS_KEYS_MAIN: ${SECRETS_KEY:?run scripts/dev-env first}
+      # browsers send a secure cookie only over https; set this to true behind a proxy with https
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      CAMUNDA_GRPC_ADDRESS: ${CAMUNDA_GRPC_ADDRESS:-http://camunda:26500}
+      CAMUNDA_REST_ADDRESS: ${CAMUNDA_REST_ADDRESS:-http://camunda:8080}
+      CAMUNDA_OPERATE_URL: ${CAMUNDA_OPERATE_URL:-http://localhost:28088/operate}
+      CAMUNDA_LEASES: ${CAMUNDA_LEASES:-true}
+      CAMUNDA_AUTH_METHOD: ${CAMUNDA_AUTH_METHOD:-none}
+      CAMUNDA_CLIENT_ID: ${CAMUNDA_CLIENT_ID:-}
+      CAMUNDA_CLIENT_SECRET: ${CAMUNDA_CLIENT_SECRET:-}
+      CAMUNDA_TOKEN_URL: ${CAMUNDA_TOKEN_URL:-}
+      CAMUNDA_AUDIENCE: ${CAMUNDA_AUDIENCE:-}
+      ACCESS_BASIC_ENABLED: ${ACCESS_BASIC_ENABLED:-true}
+      OIDC_ENABLED: ${OIDC_ENABLED:-false}
+      OIDC_ISSUER_URI: ${OIDC_ISSUER_URI:-http://keycloak.localhost:28180/realms/zeebe-orch}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-zeebe-orch}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_ADMIN_ROLE: ${OIDC_ADMIN_ROLE:-zeebe-orch-admin}
+      TRACE_URL: ${TRACE_URL:-}
+      LOGS_URL: ${LOGS_URL:-}
+      # further brokers: they exist for the orchestrator when .env names them
+      KAFKA_URI: ${KAFKA_URI:-}
+      RABBITMQ_URI: ${RABBITMQ_URI:-}
+      ACTIVEMQ_URI: ${ACTIVEMQ_URI:-}
+    mem_limit: 1g
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      camunda: { condition: service_healthy, required: false }
+      keycloak: { condition: service_healthy, required: false }
+
+  ui:
+    <<: *program
+    image: zeebe-orch/ui:${ZEEBE_ORCH_VERSION:-dev}
+    build: ../../orchestrator-ui
+    ports: ["127.0.0.1:${UI_PORT:-23000}:8080"]
+    environment: { BACKEND_URL: "http://orchestrator:8080" }
+    mem_limit: 128m
+    depends_on: { orchestrator: { condition: service_healthy } }
+
+  # runs the JavaScript workers that people write in the UI
+  runtime-js:
+    <<: *program
+    image: zeebe-orch/runtime-js:${ZEEBE_ORCH_VERSION:-dev}
+    build:
+      context: ../../worker-runtime-js/target
+      dockerfile: ../../deploy/docker/java-app/Dockerfile
+      args: { JAR: "worker-runtime-js-*.jar" }
+    environment: &runtime
+      <<: *tracing
+      ORCHESTRATOR_URL: http://orchestrator:8080
+      ORCHESTRATOR_TOKEN: ${RUNTIME_TOKEN:?run scripts/dev-env first}
+      REDIS_URI: redis://:${REDIS_PASSWORD:?run scripts/dev-env first}@redis:6379
+      KAFKA_URI: ${KAFKA_URI:-}
+      RABBITMQ_URI: ${RABBITMQ_URI:-}
+      ACTIVEMQ_URI: ${ACTIVEMQ_URI:-}
+      EGRESS_OPENED_HOSTS: ${EGRESS_OPENED_HOSTS:-}
+    mem_limit: 2g
+    pids_limit: 1000
+    # running jobs may finish
+    stop_grace_period: 75s
+    depends_on: { orchestrator: { condition: service_healthy } }
+
+  # puts JavaScript workers and their npm libraries into one file; needs the npm registry, but never runs their code
+  js-builder:
+    <<: *program
+    image: zeebe-orch/js-builder:${ZEEBE_ORCH_VERSION:-dev}
+    build: ../../worker-runtime-js/builder
+    environment:
+      ORCHESTRATOR_URL: http://orchestrator:8080
+      ORCHESTRATOR_TOKEN: ${RUNTIME_TOKEN:?run scripts/dev-env first}
+    mem_limit: 1g
+    depends_on: { orchestrator: { condition: service_healthy } }
+
+  # talks to the orchestrator and the broker for the Scala workers, whose code runs in the sandbox below
+  runtime-scala:
+    <<: *program
+    image: zeebe-orch/runtime-scala:${ZEEBE_ORCH_VERSION:-dev}
+    build:
+      context: ../../worker-runtime-scala/host/target
+      dockerfile: ../../../deploy/docker/java-app/Dockerfile
+      args: { JAR: "worker-runtime-scala-*.jar" }
+    environment:
+      <<: *runtime
+      MAVEN_REPOSITORY: ${MAVEN_REPOSITORY:-https://repo1.maven.org/maven2}
+      MAVEN_USERNAME: ${MAVEN_USERNAME:-}
+      MAVEN_PASSWORD: ${MAVEN_PASSWORD:-}
+    volumes: ["sandbox:/run/zeebe-orch"]
+    # libraries arrive here, so a huge one cannot fill the disk
+    tmpfs: ["/tmp:mode=1777,size=128m"]
+    mem_limit: 768m
+    stop_grace_period: 75s
+    depends_on:
+      orchestrator: { condition: service_healthy }
+      sandbox-scala: { condition: service_healthy }
+
+  # compiles and runs Scala code: no network, no secrets, no writable disk
+  sandbox-scala:
+    <<: *program
+    image: zeebe-orch/sandbox-scala:${ZEEBE_ORCH_VERSION:-dev}
+    build:
+      context: ../../worker-runtime-scala
+      dockerfile: ../deploy/docker/scala-sandbox/Dockerfile
+    network_mode: none
+    read_only: true
+    cap_add: [SETUID, SETGID, CHOWN, KILL]
+    volumes: ["sandbox:/run/zeebe-orch"]
+    tmpfs:
+      - /work:mode=0711,size=${SCALA_SANDBOX_FILES:-256m}
+      - /tmp:mode=0700,size=16m
+    # every Scala version needs its own memory limit and about 100 MB more
+    mem_limit: ${SCALA_SANDBOX_MEMORY:-2g}
+    pids_limit: 2000
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment: { POSTGRES_DB: zeebe_orch, POSTGRES_USER: zeebe_orch, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?run scripts/dev-env first}" }
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck: { test: [CMD-SHELL, "pg_isready -U zeebe_orch -d zeebe_orch"], interval: 5s, timeout: 3s, retries: 20 }
+
+  redis:
+    image: redis:8.8.4-alpine
+    restart: unless-stopped
+    # a full Redis must refuse jobs, not drop them
+    command: [sh, -c, 'exec redis-server --appendonly yes --maxmemory-policy noeviction --requirepass "$$REDIS_PASSWORD"']
+    environment: { REDIS_PASSWORD: "${REDIS_PASSWORD:?run scripts/dev-env first}" }
+    ports: ["127.0.0.1:${REDIS_PORT:-26379}:6379"]
+    volumes: ["redis:/data"]
+    healthcheck: { test: [CMD-SHELL, 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG'], interval: 5s, timeout: 3s, retries: 20 }
+
+  camunda:
+    image: camunda/camunda:8.10.16
+    profiles: [camunda]
+    restart: unless-stopped
+    ports:
+      - 127.0.0.1:${CAMUNDA_GRPC_PORT:-26500}:26500
+      - 127.0.0.1:${CAMUNDA_REST_PORT:-28088}:8080
+      - 127.0.0.1:${CAMUNDA_MANAGEMENT_PORT:-29600}:9600
+    volumes:
+      - ../config/camunda/application.yaml:/usr/local/camunda/config/application.yaml:ro
+      - camunda:/usr/local/camunda/data
+    mem_limit: 2g
+    healthcheck: { test: [CMD-SHELL, "wget -q -O /dev/null http://localhost:9600/actuator/health/status"], interval: 5s, timeout: 3s, retries: 40, start_period: 30s }
+
+  kafka:
+    image: apache/kafka:4.4.0
+    profiles: [brokers]
+    restart: unless-stopped
+    ports: ["127.0.0.1:${KAFKA_PORT:-29092}:29092"]
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INSIDE://:9092,OUTSIDE://:29092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INSIDE://kafka:9092,OUTSIDE://localhost:${KAFKA_PORT:-29092}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INSIDE:PLAINTEXT,OUTSIDE:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INSIDE
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # the orchestrator creates its topics with the right number of partitions
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes: ["kafka:/var/lib/kafka/data"]
+    mem_limit: 1g
+    healthcheck: { test: [CMD-SHELL, "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"], interval: 10s, timeout: 10s, retries: 20 }
+
+  rabbitmq:
+    image: rabbitmq:4.4-management-alpine
+    profiles: [brokers]
+    restart: unless-stopped
+    hostname: rabbitmq
+    ports:
+      - 127.0.0.1:${RABBITMQ_PORT:-25672}:5672
+      - 127.0.0.1:${RABBITMQ_UI_PORT:-25673}:15672
+    environment: { RABBITMQ_DEFAULT_USER: zeebe-orch, RABBITMQ_DEFAULT_PASS: "${BROKER_PASSWORD:?run scripts/dev-env first}" }
+    volumes: ["rabbitmq:/var/lib/rabbitmq"]
+    mem_limit: 512m
+    healthcheck: { test: [CMD, rabbitmq-diagnostics, -q, ping], interval: 10s, timeout: 10s, retries: 20 }
+
+  activemq:
+    image: apache/activemq-classic:6.2.0
+    profiles: [brokers]
+    restart: unless-stopped
+    ports:
+      - 127.0.0.1:${ACTIVEMQ_PORT:-26616}:61616
+      - 127.0.0.1:${ACTIVEMQ_STOMP_PORT:-26613}:61613
+    environment: { ACTIVEMQ_CONNECTION_USER: zeebe-orch, ACTIVEMQ_CONNECTION_PASSWORD: "${BROKER_PASSWORD:?run scripts/dev-env first}" }
+    volumes: ["activemq:/opt/apache-activemq/data"]
+    mem_limit: 768m
+
+  # for trying out single sign-on. The browser and the orchestrator reach it at the same address, because
+  # keycloak.localhost is this machine for a browser and this container for the orchestrator
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4
+    profiles: [oidc]
+    restart: unless-stopped
+    command: [start-dev, --import-realm]
+    ports: ["127.0.0.1:28180:28180"]
+    environment:
+      KC_HTTP_PORT: 28180
+      KC_HOSTNAME: http://keycloak.localhost:28180
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_PASSWORD:?run scripts/dev-env first}
+      ORCH_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?run scripts/dev-env first}
+      ORCH_USER_PASSWORD: ${KEYCLOAK_PASSWORD:?run scripts/dev-env first}
+      ORCH_UI: http://localhost:${UI_PORT:-23000}
+    volumes: ["../config/keycloak:/opt/keycloak/data/import:ro"]
+    networks: { default: { aliases: [keycloak.localhost] } }
+    mem_limit: 1g
+    healthcheck:
+      test: [CMD-SHELL, "exec 3<>/dev/tcp/localhost/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+
+volumes:
+  postgres:
+  redis:
+  camunda:
+  kafka:
+  rabbitmq:
+  activemq:
+  sandbox:

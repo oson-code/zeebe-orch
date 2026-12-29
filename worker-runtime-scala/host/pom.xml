@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>uz.osoncode.zeebeorch</groupId>
+        <artifactId>zeebe-orch-parent</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+        <relativePath>../../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>worker-runtime-scala</artifactId>
+    <description>Runs workers written in Scala. Their code runs in the sandbox, never in here</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>uz.osoncode.zeebeorch</groupId>
+            <artifactId>worker-runtime-core</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>uz.osoncode.zeebeorch</groupId>
+            <artifactId>worker-runtime-scala-sandbox</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!-- finds and downloads libraries from Maven repositories -->
+        <dependency>
+            <groupId>io.get-coursier</groupId>
+            <artifactId>interface</artifactId>
+        </dependency>
+        <!-- only so that they are built first; the tests start them as programs -->
+        <dependency>
+            <groupId>uz.osoncode.zeebeorch</groupId>
+            <artifactId>worker-runtime-scala-guest</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>uz.osoncode.zeebeorch</groupId>
+            <artifactId>worker-runtime-scala-compiler</artifactId>
+            <version>${project.version}</version>
+            <type>pom</type>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+</project>

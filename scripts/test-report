@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+"""Prints one line per test class from the Maven reports, and the first lines of every failure."""
+import glob
+import sys
+import xml.etree.ElementTree as ET
+
+total = failed = skipped = 0
+for path in sorted(glob.glob("**/target/*-reports/TEST-*.xml", recursive=True)):
+    if sys.argv[1:] and not any(path.startswith(module) for module in sys.argv[1:]):
+        continue
+    suite = ET.parse(path).getroot()
+    bad = [case for case in suite.iter("testcase") if case.find("failure") is not None or case.find("error") is not None]
+    total, failed, skipped = total + int(suite.get("tests")), failed + len(bad), skipped + int(suite.get("skipped"))
+    print(f"{'FAIL' if bad else 'ok  '} {suite.get('name').split('.')[-1]:32} {suite.get('tests'):>4} tests {float(suite.get('time')):7.1f}s")
+    for case in bad:
+        problem = case.find("failure") if case.find("failure") is not None else case.find("error")
+        print(f"       {case.get('name')}: {' | '.join((problem.text or '').strip().splitlines()[:6])[:600]}")
+print(f"{total} tests, {failed} failed, {skipped} skipped")
+sys.exit(1 if failed else 0)

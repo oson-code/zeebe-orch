@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Checks the Python client: format, style, types and unit tests. Works on a copy inside the container.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p .cache/pip
+exec docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e PIP_CACHE_DIR=/pip \
+  -v "$PWD/clients/python:/client:ro" -v "$PWD/.cache/pip:/pip" python:3.14-slim sh -ec '
+    cp -r /client /tmp/client
+    cd /tmp/client
+    python -m venv /tmp/venv
+    . /tmp/venv/bin/activate
+    pip install -q --disable-pip-version-check --group dev -e ".[redis,kafka,rabbitmq,activemq,otel]"
+    ruff format --check .
+    ruff check .
+    mypy
+    pytest'

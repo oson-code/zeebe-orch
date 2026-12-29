@@ -1,0 +1,13 @@
+spring:
+  application:
+    name: payments
+  main:
+    # keeps the program running, because a worker has no web server
+    keep-alive: true
+
+zeebe-orch:
+  url: ${ZEEBE_ORCH_URL:http://localhost:28080}
+  token: ${ZEEBE_ORCH_TOKEN}
+  brokers:
+    redis:
+      uri: ${REDIS_URI:redis://localhost:6379}

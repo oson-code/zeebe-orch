@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="0004-create-worker-pool" author="zeebe-orch">
+        <createTable tableName="worker_pool" remarks="Workers that share one broker destination and consumer group. Routes point at pools">
+            <column name="id" type="UUID" defaultValueComputed="gen_random_uuid()">
+                <constraints primaryKey="true" primaryKeyName="pk_worker_pool" nullable="false"/>
+            </column>
+            <column name="environment" type="VARCHAR(64)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="tenant_id" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="job_type" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="kind" type="VARCHAR(16)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="transport" type="VARCHAR(32)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="destination" type="VARCHAR(512)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="consumer_group" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="managed_version_id" type="UUID">
+                <constraints foreignKeyName="fk_worker_pool_managed_version_id" referencedTableName="managed_worker_version" referencedColumnNames="id"/>
+            </column>
+            <column name="desired_state" type="VARCHAR(16)" defaultValue="RUNNING">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_at" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <sql>ALTER TABLE worker_pool ADD CONSTRAINT ck_worker_pool_kind CHECK (kind IN ('SELF_REGISTERED', 'MANAGED'))</sql>
+        <sql>ALTER TABLE worker_pool ADD CONSTRAINT ck_worker_pool_desired_state CHECK (desired_state IN ('RUNNING', 'DRAINING', 'STOPPED'))</sql>
+        <sql>ALTER TABLE worker_pool ADD CONSTRAINT ck_worker_pool_managed_version CHECK ((kind = 'MANAGED') = (managed_version_id IS NOT NULL))</sql>
+        <addUniqueConstraint tableName="worker_pool" constraintName="ux_worker_pool_channel" columnNames="environment, tenant_id, job_type, transport, destination, consumer_group"/>
+        <rollback>
+            <dropTable tableName="worker_pool"/>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="0004-create-worker" author="zeebe-orch">
+        <createTable tableName="worker" remarks="A running worker process, external or managed">
+            <column name="id" type="VARCHAR(128)">
+                <constraints primaryKey="true" primaryKeyName="pk_worker" nullable="false"/>
+            </column>
+            <column name="owner_principal" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="owner_epoch" type="BIGINT" defaultValueNumeric="1" remarks="Rises when ownership changes, so a replaced process is fenced off">
+                <constraints nullable="false"/>
+            </column>
+            <column name="state" type="VARCHAR(16)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="capabilities" type="JSONB">
+                <constraints nullable="false"/>
+            </column>
+            <column name="metadata" type="JSONB">
+                <constraints nullable="false"/>
+            </column>
+            <column name="registered_at" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+            <column name="last_heartbeat_at" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+            <column name="state_changed_at" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+            <column name="drain_deadline" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="drain_reason" type="VARCHAR(255)"/>
+        </createTable>
+        <sql>ALTER TABLE worker ADD CONSTRAINT ck_worker_state CHECK (state IN ('REGISTERED', 'ACTIVE', 'DEGRADED', 'DRAINING', 'DRAINED', 'EVICTED'))</sql>
+        <createIndex tableName="worker" indexName="ix_worker_state"><column name="state"/><column name="last_heartbeat_at"/></createIndex>
+        <rollback>
+            <dropTable tableName="worker"/>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="0004-create-worker-binding" author="zeebe-orch">
+        <createTable tableName="worker_binding" remarks="Which pools a worker serves">
+            <column name="worker_id" type="VARCHAR(128)">
+                <constraints nullable="false" foreignKeyName="fk_worker_binding_worker_id" referencedTableName="worker" referencedColumnNames="id" deleteCascade="true"/>
+            </column>
+            <column name="pool_id" type="UUID">
+                <constraints nullable="false" foreignKeyName="fk_worker_binding_pool_id" referencedTableName="worker_pool" referencedColumnNames="id"/>
+            </column>
+        </createTable>
+        <addPrimaryKey tableName="worker_binding" constraintName="pk_worker_binding" columnNames="worker_id, pool_id"/>
+        <createIndex tableName="worker_binding" indexName="ix_worker_binding_pool"><column name="pool_id"/></createIndex>
+    </changeSet>
+
+</databaseChangeLog>

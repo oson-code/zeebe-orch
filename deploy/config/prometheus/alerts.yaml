@@ -1,0 +1,97 @@
+# What a person should know about. Grafana shows these alerts; nothing sends them anywhere yet.
+groups:
+  - name: jobs
+    rules:
+      - alert: JobsWaitForADecision
+        expr: sum by (environment, tenant, job_type) (zeebe_orch_jobs{state="HELD"}) > 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "Jobs of {{ $labels.job_type }} wait for a decision"
+          description: "{{ $value }} jobs of {{ $labels.job_type }} have an unknown outcome. Decide in the UI under Jobs whether they run again."
+      - alert: JobsInQuarantine
+        expr: sum by (environment, tenant, job_type) (zeebe_orch_jobs{state="QUARANTINED"}) > 0
+        for: 1m
+        labels: { severity: warning }
+        annotations:
+          summary: "Jobs of {{ $labels.job_type }} are in quarantine"
+          description: "No worker took {{ $value }} jobs of {{ $labels.job_type }}, and they are incidents in Operate now."
+      - alert: JobTakesUnusuallyLong
+        expr: sum by (environment, tenant, job_type) (zeebe_orch_jobs_long_running) > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Jobs of {{ $labels.job_type }} take unusually long"
+          description: "{{ $value }} jobs run longer than their route expects. They are not interrupted."
+      - alert: WorkersLost
+        expr: increase(zeebe_orch_lease_events_total{event="WORKER_LOST"}[10m]) > 0
+        for: 0m
+        labels: { severity: warning }
+        annotations:
+          summary: "A worker went silent during a job"
+          description: "A worker stopped answering in the middle of a job. The job is held, or runs again if its type is marked safe."
+      - alert: CanaryRolledBack
+        expr: increase(zeebe_orch_canary_rollbacks_total[15m]) > 0
+        for: 0m
+        labels: { severity: warning }
+        annotations:
+          summary: "The canary of {{ $labels.job_type }} was taken out of traffic"
+          description: "The new version of {{ $labels.job_type }} failed too often or fell behind."
+      - alert: FetchingPaused
+        expr: max by (environment, tenant, job_type) (zeebe_orch_fetching_paused) > 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Workers of {{ $labels.job_type }} do not keep up"
+          description: "So many jobs of {{ $labels.job_type }} wait in the broker that no new ones are fetched. Add workers."
+  - name: connections
+    rules:
+      - alert: OrchestratorDown
+        expr: absent(up{job="orchestrator"} == 1)
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "The orchestrator does not answer"
+          description: "No jobs are handed out or settled. Running workers keep their results and deliver them later."
+      - alert: RuntimeDown
+        expr: up{job="runtime"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "A runtime does not answer"
+          description: "Workers written in the UI do not run on {{ $labels.instance }}."
+      - alert: BrokerDown
+        expr: min by (transport) (zeebe_orch_broker_up) == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "The broker {{ $labels.transport }} does not answer"
+          description: "Jobs stay in the database until it is back."
+      - alert: PublishingBehind
+        expr: max(zeebe_orch_outbox_oldest_seconds) > 60
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "Jobs do not reach the broker"
+          description: "The oldest job has waited {{ $value | humanizeDuration }} for its broker."
+      - alert: ZeebeDoesNotAcceptResults
+        expr: max(zeebe_orch_settle_oldest_seconds) > 60
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "Results do not reach Zeebe"
+          description: "The oldest result has waited {{ $value | humanizeDuration }}. It is stored, and nothing is repeated."
+      - alert: CamundaDown
+        expr: up{job="camunda"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "Camunda does not answer"
+          description: "Prometheus cannot reach {{ $labels.instance }}."
+      - alert: VersionBroken
+        expr: sum by (application) (zeebe_orch_runtime_versions{state="BROKEN"}) > 0
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "A worker version does not start"
+          description: "{{ $value }} versions in {{ $labels.application }} cannot be started. The log of the runtime says why."

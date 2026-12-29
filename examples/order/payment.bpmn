@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" xmlns:modeler="http://camunda.org/schema/modeler/1.0" id="definitions" targetNamespace="http://bpmn.io/schema/bpmn" modeler:executionPlatform="Camunda Cloud" modeler:executionPlatformVersion="8.10.0">
+  <bpmn:process id="order-payment" name="Take a Payment" isExecutable="true">
+    <bpmn:documentation>Charges a card and stores the receipt. Called by order-fulfilment.
+Input:  chargeRequest {orderId, amount, cardToken}
+Output: chargeResponse {success, code, message, data: {receipt}}</bpmn:documentation>
+    <bpmn:startEvent id="Start_Pay" name="Payment Requested">
+      <bpmn:documentation>Started by the call activity with chargeRequest.</bpmn:documentation>
+      <bpmn:outgoing>Flow_Start_Pay_Task_Pay_Charge</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:serviceTask id="Task_Pay_Charge" name="Charge Card">
+      <bpmn:documentation>Worker payment-charge. Calls the bank, once for each payment. Consumes chargeRequest, produces charge {receipt}.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="payment-charge" retries="3" />
+        <zeebe:ioMapping>
+          <zeebe:input source="= chargeRequest" target="chargeRequest" />
+          <zeebe:output source="= charge" target="charge" />
+        </zeebe:ioMapping>
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_Start_Pay_Task_Pay_Charge</bpmn:incoming>
+      <bpmn:outgoing>Flow_Task_Pay_Charge_Task_Pay_Receipt</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:boundaryEvent id="BE_Pay_Charge" name="Card Declined" attachedToRef="Task_Pay_Charge">
+      <bpmn:documentation>Catches CARD_DECLINED and sets chargeResponse.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:ioMapping>
+          <zeebe:output source="= {success: false, code: errorCode, message: errorMessage, data: null}" target="chargeResponse" />
+        </zeebe:ioMapping>
+      </bpmn:extensionElements>
+      <bpmn:outgoing>Flow_BE_Pay_Charge_End_Pay_Declined</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="Def_BE_Pay_Charge" errorRef="Err_CardDeclined" />
+    </bpmn:boundaryEvent>
+    <bpmn:endEvent id="End_Pay_Declined" name="Payment Declined">
+      <bpmn:documentation>No money was moved.</bpmn:documentation>
+      <bpmn:incoming>Flow_BE_Pay_Charge_End_Pay_Declined</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:serviceTask id="Task_Pay_Receipt" name="Store Receipt">
+      <bpmn:documentation>Worker payment-receipt. Puts the receipt into the archive, which is busy at times, so the job may need several tries. Consumes receiptRequest {orderId, receipt}, sets chargeResponse.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="payment-receipt" retries="3" />
+        <zeebe:ioMapping>
+          <zeebe:input source="= {orderId: chargeRequest.orderId, receipt: charge.receipt}" target="receiptRequest" />
+          <zeebe:output source='= {success: true, code: "OK", message: "Paid", data: charge}' target="chargeResponse" />
+        </zeebe:ioMapping>
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_Task_Pay_Charge_Task_Pay_Receipt</bpmn:incoming>
+      <bpmn:outgoing>Flow_Task_Pay_Receipt_End_Pay_Paid</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:boundaryEvent id="BE_Pay_Receipt" name="Receipt Refused" attachedToRef="Task_Pay_Receipt">
+      <bpmn:documentation>Catches RECEIPT_REFUSED. The money has moved, so the payment still counts.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:ioMapping>
+          <zeebe:output source="= {success: true, code: errorCode, message: errorMessage, data: charge}" target="chargeResponse" />
+        </zeebe:ioMapping>
+      </bpmn:extensionElements>
+      <bpmn:outgoing>Flow_BE_Pay_Receipt_End_Pay_WithoutReceipt</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="Def_BE_Pay_Receipt" errorRef="Err_ReceiptRefused" />
+    </bpmn:boundaryEvent>
+    <bpmn:endEvent id="End_Pay_Paid" name="Paid">
+      <bpmn:documentation>The money has moved.</bpmn:documentation>
+      <bpmn:incoming>Flow_Task_Pay_Receipt_End_Pay_Paid</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:endEvent id="End_Pay_WithoutReceipt" name="Paid, Receipt Missing">
+      <bpmn:documentation>The money has moved, and the archive has no receipt.</bpmn:documentation>
+      <bpmn:incoming>Flow_BE_Pay_Receipt_End_Pay_WithoutReceipt</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="Flow_Start_Pay_Task_Pay_Charge" sourceRef="Start_Pay" targetRef="Task_Pay_Charge" />
+    <bpmn:sequenceFlow id="Flow_Task_Pay_Charge_Task_Pay_Receipt" sourceRef="Task_Pay_Charge" targetRef="Task_Pay_Receipt" />
+    <bpmn:sequenceFlow id="Flow_BE_Pay_Charge_End_Pay_Declined" sourceRef="BE_Pay_Charge" targetRef="End_Pay_Declined" />
+    <bpmn:sequenceFlow id="Flow_Task_Pay_Receipt_End_Pay_Paid" sourceRef="Task_Pay_Receipt" targetRef="End_Pay_Paid" />
+    <bpmn:sequenceFlow id="Flow_BE_Pay_Receipt_End_Pay_WithoutReceipt" sourceRef="BE_Pay_Receipt" targetRef="End_Pay_WithoutReceipt" />
+  </bpmn:process>
+  <bpmn:error id="Err_CardDeclined" name="CARD_DECLINED" errorCode="CARD_DECLINED">
+    <bpmn:documentation>Thrown by payment-charge with errorCode and errorMessage when the bank refuses the card.</bpmn:documentation>
+  </bpmn:error>
+  <bpmn:error id="Err_ReceiptRefused" name="RECEIPT_REFUSED" errorCode="RECEIPT_REFUSED">
+    <bpmn:documentation>Thrown by payment-receipt with errorCode and errorMessage when the archive refuses the receipt.</bpmn:documentation>
+  </bpmn:error>
+  <bpmndi:BPMNDiagram id="diagram">
+    <bpmndi:BPMNPlane id="plane" bpmnElement="order-payment">
+      <bpmndi:BPMNShape id="Start_Pay_di" bpmnElement="Start_Pay">
+        <dc:Bounds x="162" y="142" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="135" y="183" width="90" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Pay_Charge_di" bpmnElement="Task_Pay_Charge">
+        <dc:Bounds x="270" y="120" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BE_Pay_Charge_di" bpmnElement="BE_Pay_Charge">
+        <dc:Bounds x="322" y="182" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="295" y="223" width="90" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Pay_Declined_di" bpmnElement="End_Pay_Declined">
+        <dc:Bounds x="322" y="282" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="295" y="323" width="90" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Pay_Receipt_di" bpmnElement="Task_Pay_Receipt">
+        <dc:Bounds x="450" y="120" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BE_Pay_Receipt_di" bpmnElement="BE_Pay_Receipt">
+        <dc:Bounds x="502" y="182" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="475" y="223" width="90" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Pay_Paid_di" bpmnElement="End_Pay_Paid">
+        <dc:Bounds x="622" y="142" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="595" y="183" width="90" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Pay_WithoutReceipt_di" bpmnElement="End_Pay_WithoutReceipt">
+        <dc:Bounds x="502" y="282" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="475" y="323" width="90" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Flow_Start_Pay_Task_Pay_Charge_di" bpmnElement="Flow_Start_Pay_Task_Pay_Charge">
+        <di:waypoint x="198" y="160" />
+        <di:waypoint x="270" y="160" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Task_Pay_Charge_Task_Pay_Receipt_di" bpmnElement="Flow_Task_Pay_Charge_Task_Pay_Receipt">
+        <di:waypoint x="370" y="160" />
+        <di:waypoint x="450" y="160" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_BE_Pay_Charge_End_Pay_Declined_di" bpmnElement="Flow_BE_Pay_Charge_End_Pay_Declined">
+        <di:waypoint x="340" y="218" />
+        <di:waypoint x="340" y="282" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Task_Pay_Receipt_End_Pay_Paid_di" bpmnElement="Flow_Task_Pay_Receipt_End_Pay_Paid">
+        <di:waypoint x="550" y="160" />
+        <di:waypoint x="622" y="160" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_BE_Pay_Receipt_End_Pay_WithoutReceipt_di" bpmnElement="Flow_BE_Pay_Receipt_End_Pay_WithoutReceipt">
+        <di:waypoint x="520" y="218" />
+        <di:waypoint x="520" y="282" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

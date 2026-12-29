@@ -1,0 +1,191 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="0005-create-route" author="zeebe-orch">
+        <createTable tableName="route" remarks="How jobs of one type are sent. The most specific header match wins">
+            <column name="id" type="UUID" defaultValueComputed="gen_random_uuid()">
+                <constraints primaryKey="true" primaryKeyName="pk_route" nullable="false"/>
+            </column>
+            <column name="environment" type="VARCHAR(64)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="tenant_id" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="job_type" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="header_matchers" type="JSONB" defaultValue="{}">
+                <constraints nullable="false"/>
+            </column>
+            <column name="matcher_key" type="VARCHAR(1024)" defaultValue="" remarks="Canonical form of the matchers, for uniqueness">
+                <constraints nullable="false"/>
+            </column>
+            <column name="allow_fallback" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="rerun_policy" type="VARCHAR(8)" defaultValue="HOLD" remarks="HOLD: a job with an unknown outcome waits for a person. RERUN: marked safe to repeat">
+                <constraints nullable="false"/>
+            </column>
+            <column name="fetch_variables" type="JSONB" defaultValue="[]" remarks="Empty fetches all">
+                <constraints nullable="false"/>
+            </column>
+            <column name="required_capabilities" type="JSONB" defaultValue="[]" remarks="A worker without all of these is refused">
+                <constraints nullable="false"/>
+            </column>
+            <column name="lease_ttl_seconds" type="INT" defaultValueNumeric="60">
+                <constraints nullable="false"/>
+            </column>
+            <column name="reconnect_grace_seconds" type="INT" defaultValueNumeric="300">
+                <constraints nullable="false"/>
+            </column>
+            <column name="claim_timeout_seconds" type="INT" defaultValueNumeric="300">
+                <constraints nullable="false"/>
+            </column>
+            <column name="zeebe_timeout_seconds" type="INT" defaultValueNumeric="120">
+                <constraints nullable="false"/>
+            </column>
+            <column name="max_dispatch_attempts" type="INT" defaultValueNumeric="10">
+                <constraints nullable="false"/>
+            </column>
+            <column name="long_running_seconds" type="INT" defaultValueNumeric="3600">
+                <constraints nullable="false"/>
+            </column>
+            <column name="stream_enabled" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="route_version" type="BIGINT" defaultValueNumeric="1">
+                <constraints nullable="false"/>
+            </column>
+            <column name="updated_by" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_at" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+            <column name="updated_at" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <sql>ALTER TABLE route ADD CONSTRAINT ck_route_rerun_policy CHECK (rerun_policy IN ('HOLD', 'RERUN'))</sql>
+        <sql>ALTER TABLE route ADD CONSTRAINT ck_route_durations CHECK (lease_ttl_seconds > 0 AND reconnect_grace_seconds >= 0 AND claim_timeout_seconds > 0 AND max_dispatch_attempts > 0)</sql>
+        <sql>ALTER TABLE route ADD CONSTRAINT ck_route_zeebe_timeout CHECK (zeebe_timeout_seconds >= 2 * lease_ttl_seconds)</sql>
+        <addUniqueConstraint tableName="route" constraintName="ux_route_key" columnNames="environment, tenant_id, job_type, matcher_key"/>
+        <rollback>
+            <dropTable tableName="route"/>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="0005-create-route-target" author="zeebe-orch">
+        <createTable tableName="route_target" remarks="Pools a route sends to, with weights in basis points">
+            <column name="id" type="UUID" defaultValueComputed="gen_random_uuid()">
+                <constraints primaryKey="true" primaryKeyName="pk_route_target" nullable="false"/>
+            </column>
+            <column name="route_id" type="UUID">
+                <constraints nullable="false" foreignKeyName="fk_route_target_route_id" referencedTableName="route" referencedColumnNames="id" deleteCascade="true"/>
+            </column>
+            <column name="pool_id" type="UUID">
+                <constraints nullable="false" foreignKeyName="fk_route_target_pool_id" referencedTableName="worker_pool" referencedColumnNames="id"/>
+            </column>
+            <column name="role" type="VARCHAR(16)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="weight_bp" type="INT" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <sql>ALTER TABLE route_target ADD CONSTRAINT ck_route_target_role CHECK (role IN ('PRIMARY', 'CANARY', 'FALLBACK', 'SHADOW'))</sql>
+        <sql>ALTER TABLE route_target ADD CONSTRAINT ck_route_target_weight CHECK (weight_bp BETWEEN 0 AND 10000)</sql>
+        <addUniqueConstraint tableName="route_target" constraintName="ux_route_target_pool" columnNames="route_id, pool_id"/>
+        <sql splitStatements="false">
+            CREATE FUNCTION check_route_weights() RETURNS trigger LANGUAGE plpgsql AS $$
+            DECLARE
+                checked_route UUID := COALESCE(NEW.route_id, OLD.route_id);
+                total INT;
+            BEGIN
+                SELECT SUM(weight_bp) INTO total FROM route_target WHERE route_id = checked_route AND role IN ('PRIMARY', 'CANARY');
+                IF total IS NOT NULL AND total &lt;> 10000 THEN
+                    RAISE EXCEPTION 'weights of route % total %, not 10000', checked_route, total USING ERRCODE = 'integrity_constraint_violation';
+                END IF;
+                RETURN NULL;
+            END;
+            $$
+        </sql>
+        <sql splitStatements="false">CREATE CONSTRAINT TRIGGER tr_route_target_weights AFTER INSERT OR UPDATE OR DELETE ON route_target DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION check_route_weights()</sql>
+        <rollback>
+            <dropTable tableName="route_target"/>
+            <sql>DROP FUNCTION check_route_weights()</sql>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="0005-create-route-override" author="zeebe-orch">
+        <createTable tableName="route_override" remarks="A temporary pin to one pool">
+            <column name="id" type="UUID" defaultValueComputed="gen_random_uuid()">
+                <constraints primaryKey="true" primaryKeyName="pk_route_override" nullable="false"/>
+            </column>
+            <column name="environment" type="VARCHAR(64)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="tenant_id" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="job_type" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="process_instance_key" type="BIGINT" remarks="Empty pins the whole job type"/>
+            <column name="pool_id" type="UUID">
+                <constraints nullable="false" foreignKeyName="fk_route_override_pool_id" referencedTableName="worker_pool" referencedColumnNames="id"/>
+            </column>
+            <column name="strict" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="reason" type="VARCHAR(512)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="expires_at" type="TIMESTAMP WITH TIME ZONE">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_by" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_at" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <createIndex tableName="route_override" indexName="ix_route_override_key"><column name="environment"/><column name="tenant_id"/><column name="job_type"/><column name="expires_at"/></createIndex>
+    </changeSet>
+
+    <changeSet id="0005-create-canary-guardrail" author="zeebe-orch">
+        <createTable tableName="canary_guardrail" remarks="Limits that roll a canary back to weight 0">
+            <column name="route_id" type="UUID">
+                <constraints primaryKey="true" primaryKeyName="pk_canary_guardrail" nullable="false" foreignKeyName="fk_canary_guardrail_route_id" referencedTableName="route" referencedColumnNames="id" deleteCascade="true"/>
+            </column>
+            <column name="enabled" type="BOOLEAN" defaultValueBoolean="true">
+                <constraints nullable="false"/>
+            </column>
+            <column name="window_seconds" type="INT" defaultValueNumeric="300">
+                <constraints nullable="false"/>
+            </column>
+            <column name="min_samples" type="INT" defaultValueNumeric="20">
+                <constraints nullable="false"/>
+            </column>
+            <column name="max_error_bp" type="INT" defaultValueNumeric="500">
+                <constraints nullable="false"/>
+            </column>
+            <column name="max_fail_bp" type="INT" defaultValueNumeric="500">
+                <constraints nullable="false"/>
+            </column>
+            <column name="max_lease_timeout_bp" type="INT" defaultValueNumeric="200">
+                <constraints nullable="false"/>
+            </column>
+            <column name="max_broker_lag" type="BIGINT" defaultValueNumeric="1000">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+</databaseChangeLog>

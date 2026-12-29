@@ -1,0 +1,5 @@
+spring:
+  application:
+    name: zeebe-orch-runtime-js
+  config:
+    import: classpath:runtime-defaults.yaml

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Runs Maven in Docker. Nothing needs installing on the host.
+#   scripts/mvn test                 unit tests
+#   scripts/mvn --docker verify      also integration tests; gives the container the Docker socket,
+#                                    which is root-level control of Docker on this machine
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p .cache/m2
+args=(--rm --user "$(id -u):$(id -g)" -v "$PWD:/src" -v "$PWD/.cache/m2:/m2" -w /src -e HOME=/tmp -e MAVEN_CONFIG=/tmp/.m2)
+if [[ "${1:-}" == "--docker" ]]; then
+  shift
+  args+=(--network host --group-add "$(stat -c %g /var/run/docker.sock)" -v /var/run/docker.sock:/var/run/docker.sock)
+fi
+exec docker run "${args[@]}" maven:3.9-eclipse-temurin-21 mvn -B -ntp -T1C -Dmaven.repo.local=/m2/repository -Duser.home=/m2 "$@"

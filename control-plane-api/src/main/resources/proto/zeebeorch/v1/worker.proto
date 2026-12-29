@@ -1,0 +1,286 @@
+syntax = "proto3";
+
+// The worker calls of zeebe-orch over gRPC. They do exactly what the HTTP calls of the same name do; see
+// openapi/control-plane.yaml. Jobs themselves arrive through the message broker as JSON (JobEnvelope).
+//
+// Send the token as metadata: `authorization: Bearer <token>`.
+//
+// A refused call carries a google.rpc.ErrorInfo detail with domain "zeebe-orch" and the error code as its reason,
+// such as STALE_LEASE. Process variables travel as JSON text, because gRPC's own JSON type rounds large numbers.
+package zeebeorch.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_outer_classname = "WorkerProto";
+option java_package = "uz.osoncode.zeebeorch.grpc.v1";
+
+// Registers workers and keeps them registered.
+service Workers {
+  // Registers a worker, or registers it again after a restart.
+  rpc Register(RegisterRequest) returns (RegisterResponse);
+  // Shows that a worker is alive, and answers with what it should do.
+  rpc Heartbeat(WorkerHeartbeatRequest) returns (WorkerHeartbeatResponse);
+  // Leaves. The worker gets no new jobs and finishes the current ones.
+  rpc Leave(LeaveRequest) returns (WorkerHeartbeatResponse);
+}
+
+// Claims jobs and answers them.
+service Leases {
+  // Claims a job, or keeps it. Start the work only after this succeeded.
+  rpc Heartbeat(LeaseHeartbeatRequest) returns (LeaseHeartbeatResponse);
+  // Finishes a job.
+  rpc Complete(CompleteRequest) returns (AnswerResponse);
+  // Reports a technical failure.
+  rpc Fail(FailRequest) returns (AnswerResponse);
+  // Ends a job in a BPMN error, which an error event in the process catches.
+  rpc ThrowBpmnError(ThrowBpmnErrorRequest) returns (AnswerResponse);
+  // Says that the worker stopped in the middle and doesn't know what happened. The job is held for a person,
+  // or runs again when its type is marked safe to repeat.
+  rpc Abandon(AbandonRequest) returns (AbandonResponse);
+  // Changes a job's retries, priority or timeout in Camunda.
+  rpc ChangeJob(ChangeJobRequest) returns (ChangeJobResponse);
+  // Asks whether to do a step that must happen once.
+  rpc BeginStep(BeginStepRequest) returns (BeginStepResponse);
+  // Stores the result of a step.
+  rpc FinishStep(FinishStepRequest) returns (FinishStepResponse);
+  // Says that a started step certainly did not happen.
+  rpc ReleaseStep(ReleaseStepRequest) returns (ReleaseStepResponse);
+}
+
+// What the orchestrator wants a worker to do.
+enum DesiredState {
+  DESIRED_STATE_UNSPECIFIED = 0;
+  // Take jobs.
+  DESIRED_STATE_RUNNING = 1;
+  // Stop taking jobs, finish the current ones, then leave.
+  DESIRED_STATE_DRAINING = 2;
+  // Stop. Answers are no longer accepted.
+  DESIRED_STATE_STOPPED = 3;
+}
+
+message RegisterRequest {
+  // Unique and stable per running instance.
+  string worker_id = 1;
+  string environment = 2;
+  // "<default>" when tenants are not used.
+  string tenant_id = 3;
+  repeated JobTypeBinding job_types = 4;
+  // Leave out to be assigned one.
+  optional Channel channel = 5;
+  repeated string capabilities = 6;
+  // Runs beside an existing version, starting with no traffic.
+  bool canary = 7;
+  // The last known ownership number, to take over an id registered with another token.
+  optional int64 owner_epoch = 8;
+  // Free text shown in the UI.
+  map<string, string> metadata = 9;
+
+  message JobTypeBinding {
+    string job_type = 1;
+    // Serve only jobs whose BPMN headers have exactly these values.
+    map<string, string> header_matchers = 2;
+  }
+
+  message Channel {
+    // redis, kafka, rabbitmq, activemq or a custom one.
+    string transport = 1;
+    optional string destination = 2;
+    optional string consumer_group = 3;
+  }
+}
+
+message RegisterResponse {
+  string worker_id = 1;
+  // Send it with heartbeats.
+  int64 owner_epoch = 2;
+  int32 heartbeat_interval_seconds = 3;
+  // What to consume.
+  repeated Subscription subscriptions = 4;
+
+  message Subscription {
+    string job_type = 1;
+    string pool_id = 2;
+    string transport = 3;
+    string destination = 4;
+    string consumer_group = 5;
+    // ACCEPT, MERGE_POOL or SPLIT_BY_WEIGHT.
+    string decision = 6;
+  }
+}
+
+message WorkerHeartbeatRequest {
+  string worker_id = 1;
+  int64 owner_epoch = 2;
+}
+
+message WorkerHeartbeatResponse {
+  string state = 1;
+  DesiredState desired_state = 2;
+  // When draining ends by force.
+  optional google.protobuf.Timestamp drain_deadline = 3;
+  // REQUESTED, LEFT or LOST. After LOST, register again.
+  optional string drain_reason = 4;
+  int64 in_flight = 5;
+}
+
+message LeaveRequest {
+  string worker_id = 1;
+}
+
+// Proves that the caller received the job.
+message Lease {
+  string worker_id = 1;
+  // A new random value for every message received, repeated in all calls about it.
+  string claim_id = 2;
+  // From the job envelope.
+  string lease_token = 3;
+  // From the job envelope.
+  int64 fencing_epoch = 4;
+}
+
+message LeaseHeartbeatRequest {
+  string dispatch_id = 1;
+  Lease lease = 2;
+}
+
+message LeaseHeartbeatResponse {
+  google.protobuf.Timestamp lease_expires_at = 1;
+  // The process was cancelled: stop working on the job.
+  bool cancel_requested = 2;
+  DesiredState desired_state = 3;
+}
+
+message CompleteRequest {
+  string dispatch_id = 1;
+  Lease lease = 2;
+  // A JSON object with the variables to write. Not allowed for task listeners.
+  optional string variables_json = 3;
+  optional string business_id = 4;
+  // For user task listeners.
+  optional TaskListenerResult task_result = 5;
+  // For ad-hoc sub-processes.
+  optional AdHocResult ad_hoc_result = 6;
+}
+
+// What a user task listener decided. It either denies the change or corrects the task, never both.
+message TaskListenerResult {
+  bool denied = 1;
+  optional string denied_reason = 2;
+  optional TaskCorrections corrections = 3;
+}
+
+// A field left out stays as it is; an empty text or list clears it.
+message TaskCorrections {
+  optional string assignee = 1;
+  // ISO-8601 date and time.
+  optional string due_date = 2;
+  // ISO-8601 date and time.
+  optional string follow_up_date = 3;
+  optional Names candidate_users = 4;
+  optional Names candidate_groups = 5;
+  // 0 to 100.
+  optional int32 priority = 6;
+
+  message Names {
+    repeated string values = 1;
+  }
+}
+
+// What an ad-hoc sub-process does next.
+message AdHocResult {
+  repeated Activation activate_elements = 1;
+  bool completion_condition_fulfilled = 2;
+  bool cancel_remaining_instances = 3;
+
+  message Activation {
+    string element_id = 1;
+    // A JSON object with variables local to the element.
+    optional string variables_json = 2;
+  }
+}
+
+message FailRequest {
+  string dispatch_id = 1;
+  Lease lease = 2;
+  // Retries left. Leave out to use up one. With 0 an incident is raised.
+  optional int32 retries = 3;
+  optional int64 retry_backoff_ms = 4;
+  optional string error_message = 5;
+  optional string variables_json = 6;
+}
+
+message ThrowBpmnErrorRequest {
+  string dispatch_id = 1;
+  Lease lease = 2;
+  string error_code = 3;
+  optional string error_message = 4;
+  optional string variables_json = 5;
+}
+
+// The answer is stored and will reach Camunda.
+message AnswerResponse {
+  // Whether the same answer was stored before.
+  bool repeated_answer = 1;
+}
+
+message AbandonRequest {
+  string dispatch_id = 1;
+  Lease lease = 2;
+  // Shown to the person who decides.
+  optional string reason = 3;
+}
+
+message AbandonResponse {}
+
+message ChangeJobRequest {
+  string dispatch_id = 1;
+  Lease lease = 2;
+  optional int32 retries = 3;
+  optional int32 priority = 4;
+  optional int64 timeout_ms = 5;
+}
+
+message ChangeJobResponse {}
+
+message BeginStepRequest {
+  string dispatch_id = 1;
+  Lease lease = 2;
+  // Unique within the job, and the same in every run.
+  string step = 3;
+  // A random value. Repeat it when repeating a call that got no answer.
+  string begin_token = 4;
+}
+
+message BeginStepResponse {
+  Status status = 1;
+  // The stored result as JSON, when the step was done before.
+  optional string result_json = 2;
+
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    // Do the step now, then report its result.
+    STATUS_PROCEED = 1;
+    // It was done before. Use the stored result.
+    STATUS_ALREADY_DONE = 2;
+    // It was started before and its outcome is unknown. The job is held; stop working on it.
+    STATUS_IN_DOUBT = 3;
+  }
+}
+
+message FinishStepRequest {
+  string dispatch_id = 1;
+  Lease lease = 2;
+  string step = 3;
+  // Any JSON value.
+  optional string result_json = 4;
+}
+
+message FinishStepResponse {}
+
+message ReleaseStepRequest {
+  string dispatch_id = 1;
+  Lease lease = 2;
+  string step = 3;
+}
+
+message ReleaseStepResponse {}

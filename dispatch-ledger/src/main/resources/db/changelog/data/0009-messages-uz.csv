@@ -1,0 +1,306 @@
+language_code,namespace,message_key,value
+uz,dashboard,d.access.text,Odamlar va dasturlar dastlab hech qanday ruxsatga ega emas. Har biriga faqat keragini bering.
+uz,dashboard,d.answer.BPMN_ERROR,BPMN xatosi
+uz,dashboard,d.answer.COMPLETE,bajarildi
+uz,dashboard,d.answer.FAIL,bajarilmadi
+uz,dashboard,d.audit.subject,Obyekt
+uz,dashboard,d.audit.text,Odamlar va dasturlar qilgan barcha o‘zgarishlar. Yozuvlarni tahrirlab bo‘lmaydi.
+uz,dashboard,d.audit.what,Amal
+uz,dashboard,d.audit.when,Vaqt
+uz,dashboard,d.audit.who,Kim
+uz,dashboard,d.code.broker,Broker
+uz,dashboard,d.code.broker_text,"Ishlarni bajaruvchi muhitga yetkazadi, unga ham broker manzili kerak."
+uz,dashboard,d.code.build,Yig‘ish
+uz,dashboard,d.code.build_log,Yig‘ish jurnali
+uz,dashboard,d.code.create,Yangi kod ishchisi
+uz,dashboard,d.code.deploy,Ishga tushirish
+uz,dashboard,d.code.deployed,Versiya ishga tushmoqda.
+uz,dashboard,d.code.hosts,Ruxsat etilgan hostlar
+uz,dashboard,d.code.hosts_text,Kod faqat shu manzillarga murojaat qila oladi. Ichki manzillar doim yopiq.
+uz,dashboard,d.code.language,Til
+uz,dashboard,d.code.latest,Oxirgi versiya
+uz,dashboard,d.code.libraries,Kutubxonalar
+uz,dashboard,d.code.libraries_text.JAVASCRIPT,"npm paketlari. Ularni kodda nomi bilan import qiling. Aniq versiyani yozing, masalan 4.1.0."
+uz,dashboard,d.code.libraries_text.SCALA,"Maven artefaktlari, Scala kutubxonalari uchun :: bilan. Aniq versiyani yozing, masalan 2.13.0."
+uz,dashboard,d.code.new_from_this,Shu asosida yangi versiya
+uz,dashboard,d.code.none,Hali kod ishchilari yo‘q.
+uz,dashboard,d.code.not_deployed,Ishga tushirilmagan
+uz,dashboard,d.code.permissions,Camunda chaqiruvlari
+uz,dashboard,d.code.permissions_text,Kod Camunda API’siga qila oladigan chaqiruvlar: metod va yo‘l.
+uz,dashboard,d.code.rebuild,Qayta yig‘ish
+uz,dashboard,d.code.running,Ishlayapti
+uz,dashboard,d.code.save_version,Yangi versiya sifatida saqlash
+uz,dashboard,d.code.secrets_text,Kod sirni chapdagi nom orqali o‘qiydi.
+uz,dashboard,d.code.share_question,Avval ishlarning qancha qismini olsin?
+uz,dashboard,d.code.share_text,Qolganini boshqa versiyalar oladi.
+uz,dashboard,d.code.source,Kod
+uz,dashboard,d.code.start_writing,Yozishni boshlash
+uz,dashboard,d.code.surroundings,Kod nimalardan foydalana oladi
+uz,dashboard,d.code.text,Shu yerda yozilgan ishchilar. Orkestrator ularni himoyalangan muhitda ishga tushiradi.
+uz,dashboard,d.code.version,Versiya
+uz,dashboard,d.code.worker_count,Ishchilar: {{count}}
+uz,dashboard,d.command.COMPLETE,Ishni yakunlash
+uz,dashboard,d.command.FAIL,Ishni bajarilmagan deb belgilash
+uz,dashboard,d.command.HAND_BACK,Ishni qaytarish
+uz,dashboard,d.command.RAISE_INCIDENT,Insident ochish
+uz,dashboard,d.command.REOPEN,Insidentni yopish
+uz,dashboard,d.command.THROW_ERROR,BPMN xatosini yuborish
+uz,dashboard,d.common.add,Qo‘shish
+uz,dashboard,d.common.all,Hammasi
+uz,dashboard,d.common.cancel,Bekor qilish
+uz,dashboard,d.common.created_by,Kim yaratgan
+uz,dashboard,d.common.delete,O‘chirish
+uz,dashboard,d.common.description,Tavsif
+uz,dashboard,d.common.edit,Tahrirlash
+uz,dashboard,d.common.environment,Muhit
+uz,dashboard,d.common.job_type,Ish turi
+uz,dashboard,d.common.name,Nomi
+uz,dashboard,d.common.no,Yo‘q
+uz,dashboard,d.common.off,O‘chiq
+uz,dashboard,d.common.on,Yoqilgan
+uz,dashboard,d.common.remove,Olib tashlash
+uz,dashboard,d.common.role,Rol
+uz,dashboard,d.common.save,Saqlash
+uz,dashboard,d.common.state,Holat
+uz,dashboard,d.common.tenant,Tenant
+uz,dashboard,d.common.updated,Yangilangan
+uz,dashboard,d.common.updated_by,Kim yangilagan
+uz,dashboard,d.common.value,Qiymat
+uz,dashboard,d.common.yes,Ha
+uz,dashboard,d.decision.COMPLETE,Yakunlash
+uz,dashboard,d.decision.COMPLETE.text,"Ish bajarilgan. Jarayon davom etadi, hech narsa qayta ishlamaydi."
+uz,dashboard,d.decision.FAIL,Bajarilmagan deb belgilash
+uz,dashboard,d.decision.FAIL.text,Ish Operate’da insident bo‘lib qoladi.
+uz,dashboard,d.decision.RERUN,Qayta ishga tushirish
+uz,dashboard,d.decision.RERUN.text,Ish aniq bajarilmagan.
+uz,dashboard,d.decision.choose,Nima qilishni tanlang.
+uz,dashboard,d.decision.done,Qaror saqlandi.
+uz,dashboard,d.decision.from_late_answer,Ishchining kechikkan javobidan to‘ldirildi.
+uz,dashboard,d.decision.not_json,"JSON obyekt kiriting, masalan {""receipt"": ""r-1""}."
+uz,dashboard,d.decision.reason,Sabab
+uz,dashboard,d.decision.reason_hint,Buni qayerdan bilasiz? Audit jurnaliga yoziladi.
+uz,dashboard,d.decision.rerun_warning,"Agar ish aslida bajarilgan bo‘lsa, u ikki marta bajariladi. Avval tashqi tizimni tekshiring."
+uz,dashboard,d.decision.submit,Tasdiqlash
+uz,dashboard,d.decision.title,Bu ish bilan nima bo‘ldi?
+uz,dashboard,d.decision.variables,Natija o‘zgaruvchilari (JSON)
+uz,dashboard,d.drain.LEFT,O‘zi chiqib ketgan
+uz,dashboard,d.drain.LOST,Signal kelmay qolgan
+uz,dashboard,d.drain.REQUESTED,Odam so‘ragan
+uz,dashboard,d.forbidden.text,Administratordan ruxsat so‘rang.
+uz,dashboard,d.forbidden.title,Bu sahifani ocha olmaysiz
+uz,dashboard,d.grants.create,Ruxsat berish
+uz,dashboard,d.grants.delete_question,Bu ruxsat olib tashlansinmi?
+uz,dashboard,d.grants.job_types,Ish turlari
+uz,dashboard,d.grants.pattern_text,"Ish turi yoki yulduzcha bilan boshlanishi, masalan payment-*."
+uz,dashboard,d.grants.title,Ruxsatlar
+uz,dashboard,d.grants.who,Kim
+uz,dashboard,d.guardrail.enabled,Kanareykani o‘zi qaytarsin
+uz,dashboard,d.guardrail.maxBrokerLag,Kutayotgan xabarlar
+uz,dashboard,d.guardrail.maxErrorBp,BPMN xatolari
+uz,dashboard,d.guardrail.maxFailBp,Bajarilmagan ishlar
+uz,dashboard,d.guardrail.maxLeaseTimeoutBp,Yo‘qolgan ishchilar
+uz,dashboard,d.guardrail.minSamples,Baholash uchun ishlar soni
+uz,dashboard,d.guardrail.windowSeconds,"Vaqt oralig‘i, s"
+uz,dashboard,d.header.language,Til
+uz,dashboard,d.header.sign_out,Chiqish
+uz,dashboard,d.header.theme,Yorug‘ yoki qorong‘i
+uz,dashboard,d.jobs.answer,Javob: {{type}}
+uz,dashboard,d.jobs.attempt,Urinish
+uz,dashboard,d.jobs.attempts,Urinishlar
+uz,dashboard,d.jobs.claimed,Olingan
+uz,dashboard,d.jobs.command,Buyruq
+uz,dashboard,d.jobs.commands,Zeebe’ga buyruqlar
+uz,dashboard,d.jobs.created,Yaratilgan
+uz,dashboard,d.jobs.finished,Tugagan
+uz,dashboard,d.jobs.job_key,Ish kaliti
+uz,dashboard,d.jobs.kind,Turi
+uz,dashboard,d.jobs.last_error,Oxirgi xato
+uz,dashboard,d.jobs.late_answer,Yo‘qolgan ishchidan kechikkan javob
+uz,dashboard,d.jobs.logs,Loglar
+uz,dashboard,d.jobs.process,Jarayon
+uz,dashboard,d.jobs.process_instance,Jarayon nusxasi
+uz,dashboard,d.jobs.quarantined,"Bu ishni hech kim olmadi. Uning uchun ishchini ishga tushiring, so‘ng Operate’da insidentni qayta urining."
+uz,dashboard,d.jobs.reason,Sabab
+uz,dashboard,d.jobs.runs,Bu ishning barcha urinishlari
+uz,dashboard,d.jobs.steps,Bir marta bajariladigan qadamlar
+uz,dashboard,d.jobs.text,"Barcha ishlarning barcha urinishlari, yangilari yuqorida."
+uz,dashboard,d.jobs.trace,Trace
+uz,dashboard,d.jobs.why_held,Qaror kutilmoqda
+uz,dashboard,d.jobs.worker,Ishchi
+uz,dashboard,d.kind.AD_HOC_SUB_PROCESS,Ad-hoc kichik jarayon
+uz,dashboard,d.kind.BPMN_ELEMENT,Vazifa yoki hodisa
+uz,dashboard,d.kind.EXECUTION_LISTENER,Bajarilish tinglovchisi
+uz,dashboard,d.kind.TASK_LISTENER,Foydalanuvchi vazifasi tinglovchisi
+uz,dashboard,d.limit.concurrency,Bir vaqtdagi ishlar
+uz,dashboard,d.limit.cpuSeconds,"CPU vaqti, s"
+uz,dashboard,d.limit.heapMb,"Xotira, MB"
+uz,dashboard,d.limit.outputKb,"Log hajmi, KB"
+uz,dashboard,d.limit.timeoutSeconds,"Har bir ishga vaqt, s"
+uz,dashboard,d.menu.access,Kirish huquqlari
+uz,dashboard,d.menu.audit,Audit jurnali
+uz,dashboard,d.menu.code,Kod ishchilari
+uz,dashboard,d.menu.jobs,Ishlar
+uz,dashboard,d.menu.open,Menyuni ochish
+uz,dashboard,d.menu.overview,Umumiy ko‘rinish
+uz,dashboard,d.menu.routes,Yo‘nalishlar
+uz,dashboard,d.menu.secrets,Sirlar
+uz,dashboard,d.menu.workers,Ishchilar
+uz,dashboard,d.no_access.again,Qayta tekshirish
+uz,dashboard,d.no_access.text,Bu identifikatorni administratorga yuboring. U «Kirish huquqlari» bo‘limida huquq bera oladi.
+uz,dashboard,d.no_access.title,"Siz tizimga kirdingiz, lekin hali huquqlaringiz yo‘q"
+uz,dashboard,d.overrides.create,Pulga biriktirish
+uz,dashboard,d.overrides.delete_question,Biriktirish olib tashlansinmi? Oddiy yo‘naltirish qaytadi.
+uz,dashboard,d.overrides.instance_text,Shu turdagi barcha ishlar uchun bo‘sh qoldiring.
+uz,dashboard,d.overrides.none,Hech narsa biriktirilmagan.
+uz,dashboard,d.overrides.strict,Qat’iy
+uz,dashboard,d.overrides.strict_text,"Pul ishlamasa, ishlar kutadi. Aks holda oddiy yo‘l bilan ketadi."
+uz,dashboard,d.overrides.text,Biriktirish muddati tugaguncha boshqa barcha qoidalardan ustun turadi.
+uz,dashboard,d.overrides.title,Biriktirishlar
+uz,dashboard,d.overrides.until,Qachongacha
+uz,dashboard,d.overview.broker_down,Bog‘lanib bo‘lmayapti: {{names}}. Ishlar kutadi va aloqa tiklangach yuboriladi.
+uz,dashboard,d.overview.brokers,Brokerlar
+uz,dashboard,d.overview.count.CLAIMED,Bajarilmoqda
+uz,dashboard,d.overview.count.HELD,Qaror kutmoqda
+uz,dashboard,d.overview.count.PUBLISHED,Ishchi kutmoqda
+uz,dashboard,d.overview.count.QUARANTINED,Hech kim olmagan
+uz,dashboard,d.overview.environments,Camunda muhitlari
+uz,dashboard,d.overview.healthy,Ulangan
+uz,dashboard,d.overview.held,Sizni kutayotgan ishlar
+uz,dashboard,d.overview.held_text,Bu ishlar qayergacha bajarilgani noma’lum. Kimdir qaror qilmaguncha ular takrorlanmaydi.
+uz,dashboard,d.overview.nothing_held,Qaror kutayotgan ish yo‘q.
+uz,dashboard,d.overview.standard,asosiy
+uz,dashboard,d.overview.unreachable,Aloqa yo‘q
+uz,dashboard,d.policy.HOLD,Odam qarorini kutish
+uz,dashboard,d.policy.RERUN,Qayta ishga tushirish
+uz,dashboard,d.pool_kind.MANAGED,Shu yerda yozilgan
+uz,dashboard,d.pool_kind.SELF_REGISTERED,Tashqi
+uz,dashboard,d.pools.channel,Kanal
+uz,dashboard,d.pools.drain_question,Ishchilar joriy ishlarini tugatadi va yangisini olmaydi.
+uz,dashboard,d.pools.kind,Turi
+uz,dashboard,d.pools.none,Hali pullar yo‘q. Ishchi ro‘yxatdan o‘tganda pul paydo bo‘ladi.
+uz,dashboard,d.pools.paused,Yangi ish berilmaydi
+uz,dashboard,d.pools.pool,Pul
+uz,dashboard,d.pools.resume,Davom ettirish
+uz,dashboard,d.pools.title,Pullar
+uz,dashboard,d.pools.unavailable,Ish olmayapti
+uz,dashboard,d.principal.OIDC_ROLE,SSO roli
+uz,dashboard,d.principal.OIDC_SUBJECT,SSO foydalanuvchisi
+uz,dashboard,d.principal.TOKEN,Token
+uz,dashboard,d.principal.USER,Foydalanuvchi
+uz,dashboard,d.role.CANARY,Kanareyka
+uz,dashboard,d.role.FALLBACK,Zaxira
+uz,dashboard,d.role.PRIMARY,Asosiy
+uz,dashboard,d.role.SHADOW,Soya
+uz,dashboard,d.routes.create,Yangi yo‘nalish
+uz,dashboard,d.routes.delete_question,Yo‘nalish o‘chirilsinmi? Ishchi qayta ro‘yxatdan o‘tguncha bu turdagi ishlar Zeebe’da qoladi.
+uz,dashboard,d.routes.guardrail,Kanareyka himoyasi
+uz,dashboard,d.routes.guardrail_text,"Kanareyka shu chegaralardan biridan oshsa, uning ishlari asosiy pulga qaytadi."
+uz,dashboard,d.routes.headers,Faqat shu sarlavhali ishlar
+uz,dashboard,d.routes.headers_text,BPMN elementining maxsus sarlavhalari. Shu turdagi barcha ishlar uchun bo‘sh qoldiring.
+uz,dashboard,d.routes.limits,Vaqtlar va chegaralar
+uz,dashboard,d.routes.no_targets,Pul yo‘q
+uz,dashboard,d.routes.none,Hali yo‘nalishlar yo‘q. Ishchi ro‘yxatdan o‘tganda paydo bo‘ladi.
+uz,dashboard,d.routes.not_hundred,Asosiy va kanareyka ulushlari yig‘indisi 100% bo‘lishi kerak.
+uz,dashboard,d.routes.share,Ishlar ulushi
+uz,dashboard,d.routes.targets,Pullar
+uz,dashboard,d.routes.text,Qaysi ishlarni qaysi pul oladi.
+uz,dashboard,d.routes.when_unknown,Ishchi yo‘qolib qolsa
+uz,dashboard,d.routes.when_unknown_text,“Qayta ishga tushirish”ni faqat ish ikki marta bajarilishi zarar qilmasa tanlang.
+uz,dashboard,d.secrets.add,Sir qo‘shish
+uz,dashboard,d.secrets.delete_question,Sir o‘chirilsinmi? Buni qaytarib bo‘lmaydi.
+uz,dashboard,d.secrets.key,Shifrlash kaliti
+uz,dashboard,d.secrets.none,Hali sirlar yo‘q.
+uz,dashboard,d.secrets.reencrypt,Eng yangi kalit bilan shifrlash
+uz,dashboard,d.secrets.reencrypt_question,Barcha sirlar faol kalit bilan shifrlansinmi? Shundan so‘ng eski kalitlarni olib tashlash mumkin.
+uz,dashboard,d.secrets.reencrypted,Qayta shifrlandi: {{count}}
+uz,dashboard,d.secrets.replace,Almashtirish
+uz,dashboard,d.secrets.save,Sirni saqlash
+uz,dashboard,d.secrets.text,"Kod ishchilari uchun. Saqlangan qiymatni almashtirish mumkin, lekin ko‘rib bo‘lmaydi."
+uz,dashboard,d.secrets.value_text,Uni qayta ko‘ra olmaysiz.
+uz,dashboard,d.setting.allowFallback,"Boshqasi bo‘lmasa, zaxira puldan foydalanish"
+uz,dashboard,d.setting.claimTimeoutSeconds,"Ishchi ishni olishini kutish, s"
+uz,dashboard,d.setting.fetchVariables,Olinadigan o‘zgaruvchilar
+uz,dashboard,d.setting.fetchVariables.text,Broker va ishchiga faqat shular boradi. Hammasi uchun bo‘sh qoldiring.
+uz,dashboard,d.setting.leaseTtlSeconds,"Signalsiz ijara muddati, s"
+uz,dashboard,d.setting.longRunningSeconds,"Ish uzoq deb hisoblanadigan vaqt, s"
+uz,dashboard,d.setting.maxDispatchAttempts,Ishchi topishga urinishlar soni
+uz,dashboard,d.setting.reconnectGraceSeconds,"Jim qolgan ishchini kutish, s"
+uz,dashboard,d.setting.requiredCapabilities,Ishchida bo‘lishi shart imkoniyatlar
+uz,dashboard,d.setting.streamEnabled,Zeebe ishlarni o‘zi yuborsin
+uz,dashboard,d.setting.streamEnabled.text,"Tezroq, lekin Zeebe ish ustuvorligini hisobga olmaydi."
+uz,dashboard,d.setting.zeebeTimeoutSeconds,"Zeebe qulfi, s"
+uz,dashboard,d.sign_in.or,yoki
+uz,dashboard,d.sign_in.password,Parol
+uz,dashboard,d.sign_in.refused,"Login yoki parol noto‘g‘ri, yoki urinishlar juda ko‘p. To‘g‘riligiga ishonsangiz, bir necha daqiqa kuting."
+uz,dashboard,d.sign_in.sso_failed,Yagona kirish ishlamadi. Qayta urinib ko‘ring yoki administratorga murojaat qiling.
+uz,dashboard,d.sign_in.submit,Kirish
+uz,dashboard,d.sign_in.username,Login
+uz,dashboard,d.state.ACTIVE,Faol
+uz,dashboard,d.state.BUILDING,Yig‘ilmoqda
+uz,dashboard,d.state.CANCELLED,Bekor qilingan
+uz,dashboard,d.state.CLAIMED,Bajarilmoqda
+uz,dashboard,d.state.COMPLETED,Bajarilgan
+uz,dashboard,d.state.DEGRADED,Javob bermayapti
+uz,dashboard,d.state.DONE,Tayyor
+uz,dashboard,d.state.DRAINED,Bo‘shatilgan
+uz,dashboard,d.state.DRAINING,Tugatmoqda
+uz,dashboard,d.state.ERROR_THROWN,BPMN xatosi
+uz,dashboard,d.state.EVICTED,Chiqarib yuborilgan
+uz,dashboard,d.state.EXPIRED,Olinmagan
+uz,dashboard,d.state.FAILED,Bajarilmadi
+uz,dashboard,d.state.HELD,Qaror kerak
+uz,dashboard,d.state.LOST,Ishchi yo‘qolgan
+uz,dashboard,d.state.OFFERED_AGAIN,"Yuborilmoqda, qayta taklif qilingan"
+uz,dashboard,d.state.PENDING,Kutmoqda
+uz,dashboard,d.state.PUBLISHED,Yuborilgan
+uz,dashboard,d.state.QUARANTINED,Karantinda
+uz,dashboard,d.state.READY,Tayyor
+uz,dashboard,d.state.REGISTERED,Ro‘yxatdan o‘tgan
+uz,dashboard,d.state.RERUN_APPROVED,Qayta ishga ruxsat berilgan
+uz,dashboard,d.state.RUNNING,Ishlamoqda
+uz,dashboard,d.state.SENDING,Yuborilmoqda
+uz,dashboard,d.state.SETTLING,Zeebe’ga yuborilmoqda
+uz,dashboard,d.state.STARTED,"Boshlangan, natijasi noma’lum"
+uz,dashboard,d.state.STOPPED,To‘xtatilgan
+uz,dashboard,d.state.SUSPECT,Ishchi jim
+uz,dashboard,d.state.WAITING_ACTIVATION,Zeebe’ni kutmoqda
+uz,dashboard,d.tokens.create,Yangi token
+uz,dashboard,d.tokens.created,Token yaratildi
+uz,dashboard,d.tokens.created_text,Hozir nusxalab oling. Uni qayta ko‘rsatib bo‘lmaydi.
+uz,dashboard,d.tokens.expires,Muddati
+uz,dashboard,d.tokens.expires_text,Muddatsiz token uchun bo‘sh qoldiring.
+uz,dashboard,d.tokens.last_used,Oxirgi foydalanish
+uz,dashboard,d.tokens.never,Muddatsiz
+uz,dashboard,d.tokens.prefix,Boshlanishi
+uz,dashboard,d.tokens.revoke,Bekor qilish
+uz,dashboard,d.tokens.revoke_question,Bu tokenli dasturlar darhol ishlamay qoladi.
+uz,dashboard,d.tokens.revoked,Bekor qilingan
+uz,dashboard,d.tokens.title,Tokenlar
+uz,dashboard,d.user_role.ADMIN,Administrator
+uz,dashboard,d.user_role.ADMIN.text,"hammasi, jumladan ruxsatlar"
+uz,dashboard,d.user_role.OPERATOR,Operator
+uz,dashboard,d.user_role.OPERATOR.text,"yo‘nalish, ishchi va ishlarni o‘zgartirish"
+uz,dashboard,d.user_role.RUNTIME,Runtime
+uz,dashboard,d.user_role.RUNTIME.text,faqat orkestratorning o‘z muhitlari uchun
+uz,dashboard,d.user_role.VIEWER,Kuzatuvchi
+uz,dashboard,d.user_role.VIEWER.text,"ko‘rish, o‘zgartirmaslik"
+uz,dashboard,d.user_role.WORKER,Ishchi
+uz,dashboard,d.user_role.WORKER.text,ishlarni olish va javob berish
+uz,dashboard,d.users.create,Foydalanuvchi qo‘shish
+uz,dashboard,d.users.disabled,O‘chirilgan
+uz,dashboard,d.users.edit,Foydalanuvchini tahrirlash
+uz,dashboard,d.users.enabled,Kira oladi
+uz,dashboard,d.users.locked,Vaqtincha bloklangan
+uz,dashboard,d.users.password_keep,Joriy parol qolishi uchun bo‘sh qoldiring.
+uz,dashboard,d.users.password_text,Kamida {{count}} belgi.
+uz,dashboard,d.users.title,Foydalanuvchilar
+uz,dashboard,d.workers.drain,Bo‘shatish
+uz,dashboard,d.workers.drain_question,"Joriy ishlarini tugatadi, yangisini olmaydi va to‘xtaydi."
+uz,dashboard,d.workers.evict,Chiqarib yuborish
+uz,dashboard,d.workers.evict_question,"Tugallanmagan ishlari olib qo‘yiladi va qaror kutadi. Agar hali ishlayotgan bo‘lsa, yaxshisi bo‘shating."
+uz,dashboard,d.workers.in_flight,Hozirgi ishlar
+uz,dashboard,d.workers.jobs,Ish turlari
+uz,dashboard,d.workers.last_seen,Oxirgi signal
+uz,dashboard,d.workers.none,Hali ishchilar yo‘q.
+uz,dashboard,d.workers.owner,Token yoki muhit
+uz,dashboard,d.workers.text,Ishlarni oladigan dasturlar. Ular o‘zi ro‘yxatdan o‘tadi.

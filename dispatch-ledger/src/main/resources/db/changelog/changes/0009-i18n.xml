@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="0009-create-language" author="zeebe-orch">
+        <createTable tableName="language" remarks="Languages of the UI">
+            <column name="code" type="VARCHAR(16)">
+                <constraints primaryKey="true" primaryKeyName="pk_language" nullable="false"/>
+            </column>
+            <column name="native_name" type="VARCHAR(64)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="sort_order" type="INT">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+    </changeSet>
+
+    <changeSet id="0009-create-message-translation" author="zeebe-orch">
+        <createTable tableName="message_translation" remarks="Texts of the UI">
+            <column name="language_code" type="VARCHAR(16)">
+                <constraints nullable="false" foreignKeyName="fk_message_translation_language_code" referencedTableName="language" referencedColumnNames="code"/>
+            </column>
+            <column name="namespace" type="VARCHAR(64)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="message_key" type="VARCHAR(200)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="value" type="TEXT">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addPrimaryKey tableName="message_translation" columnNames="language_code, namespace, message_key" constraintName="pk_message_translation"/>
+    </changeSet>
+
+    <changeSet id="0009-seed-languages" author="zeebe-orch">
+        <insert tableName="language">
+            <column name="code" value="uz"/>
+            <column name="native_name" value="O‘zbekcha"/>
+            <column name="sort_order" valueNumeric="1"/>
+        </insert>
+        <insert tableName="language">
+            <column name="code" value="ru"/>
+            <column name="native_name" value="Русский"/>
+            <column name="sort_order" valueNumeric="2"/>
+        </insert>
+        <insert tableName="language">
+            <column name="code" value="en"/>
+            <column name="native_name" value="English"/>
+            <column name="sort_order" valueNumeric="3"/>
+        </insert>
+        <rollback>
+            <delete tableName="language"/>
+        </rollback>
+    </changeSet>
+
+    <!--
+        The files hold all texts. Change them there: they are loaded again whenever they differ.
+        STRING, because Liquibase would take the value of a TEXT column for the name of a file.
+    -->
+    <changeSet id="0009-load-messages" author="zeebe-orch" runOnChange="true">
+        <delete tableName="message_translation"/>
+        <loadData tableName="message_translation" file="../data/0009-messages-en.csv" relativeToChangelogFile="true" encoding="UTF-8">
+            <column name="value" type="STRING"/>
+        </loadData>
+        <loadData tableName="message_translation" file="../data/0009-messages-uz.csv" relativeToChangelogFile="true" encoding="UTF-8">
+            <column name="value" type="STRING"/>
+        </loadData>
+        <loadData tableName="message_translation" file="../data/0009-messages-ru.csv" relativeToChangelogFile="true" encoding="UTF-8">
+            <column name="value" type="STRING"/>
+        </loadData>
+        <rollback>
+            <delete tableName="message_translation"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

@@ -1,0 +1,31 @@
+# A Camunda that asks for a sign-in, keeps tenants apart and has a second physical tenant
+camunda:
+  backup: { webapps: { enabled: false } }
+  system: { cpu-thread-count: "2", io-thread-count: "2" }
+  security:
+    authentication: { method: "basic", unprotectedApi: false }
+    authorizations: { enabled: true }
+    multiTenancy: { checksEnabled: true }
+    # the administrators of the whole cluster are not users of any tenant
+    cluster-admin:
+      basic:
+        users:
+          - { name: "root", password: "a-long-password" }
+    initialization:
+      users:
+        - { username: "demo", password: "demo", name: "Demo", email: "demo@example.invalid" }
+        - { username: "bank-a", password: "bank-a", name: "A", email: "a@example.invalid" }
+      defaultRoles.admin.users: [ "demo", "bank-a" ]
+  data:
+    secondary-storage:
+      type: rdbms
+      rdbms: { url: "jdbc:h2:mem:cam;DB_CLOSE_DELAY=-1", username: sa, password: "", flushInterval: PT0.5S, queueSize: 1000 }
+  physical-tenants:
+    second:
+      security:
+        initialization:
+          users: [ { username: "demo", password: "demo", name: "Demo", email: "demo@example.invalid" } ]
+          defaultRoles.admin.users: [ "demo" ]
+      data:
+        secondary-storage:
+          rdbms: { url: "jdbc:h2:mem:second;DB_CLOSE_DELAY=-1" }

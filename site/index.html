@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>zeebe-orch: run each Zeebe job once</title>
+<meta name="description" content="An orchestrator between Camunda 8 and your workers. It sends Zeebe jobs through Redis, Kafka, RabbitMQ or ActiveMQ, and never starts a running job a second time.">
+<meta property="og:title" content="zeebe-orch: run each Zeebe job once">
+<meta property="og:description" content="An orchestrator between Camunda 8 and your workers.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://zeebe-orch.osoncode.uz/">
+<link rel="canonical" href="https://zeebe-orch.osoncode.uz/">
+<meta name="theme-color" content="#eef3f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101a18" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/barlow-semi-condensed-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="name" href="#main">zeebe-orch</a>
+  <nav aria-label="Page">
+    <a href="#outcomes">Failures</a>
+    <a href="#path">How it works</a>
+    <a href="#worker">Write a worker</a>
+    <a href="#status">Status</a>
+  </nav>
+  <a class="repo" href="https://github.com/oson-code/zeebe-orch">GitHub</a>
+</header>
+
+<main id="main">
+  <section class="hero">
+    <h1>Run each Zeebe job once</h1>
+    <p class="lead">When a job outlasts its timeout, Zeebe gives it to another worker. If that job charges a card, the customer pays twice. zeebe-orch sits between Camunda 8 and your workers and keeps a running job running.</p>
+    <p class="notice"><strong>No release yet.</strong> You can build it and try it with one command. See <a href="#status">what works today</a>.</p>
+  </section>
+
+  <section class="graph" aria-labelledby="graph-title">
+    <div class="graph-head">
+      <h2 id="graph-title">One slow payment, two ways</h2>
+      <label for="minutes">The charge takes <output id="minutes-out" for="minutes">8 min</output></label>
+      <input id="minutes" type="range" min="1" max="14" step="1" value="8">
+    </div>
+    <div class="lanes" id="lanes"><noscript>This comparison needs JavaScript. An 8-minute charge with a 5-minute timeout is made twice by workers on Zeebe directly, and once behind zeebe-orch.</noscript></div>
+    <p class="graph-note">The job timeout here is 5 minutes. The first lane is a worker that connects to Zeebe directly and doesn't extend its timeout.</p>
+  </section>
+
+  <section id="outcomes">
+    <h2>What happens when something goes wrong</h2>
+    <p class="intro">A job runs again only when no one started it, when its worker reported a failure and has tries left, when you marked its type as safe to repeat, or when a person approves.</p>
+    <dl class="outcomes">
+      <div><dt>The job is slow</dt><dd><span class="mark keep">Keeps running</span> Zeebe's lock is extended for as long as the worker sends heartbeats.</dd></div>
+      <div><dt>Zeebe offers the job again</dt><dd><span class="mark keep">Keeps running</span> The orchestrator recognises the job and attaches the new lease to the run in progress. No worker is told.</dd></div>
+      <div><dt>The worker finished, but Zeebe is unreachable</dt><dd><span class="mark keep">Result kept</span> The result is stored first and delivered when Zeebe is back.</dd></div>
+      <div><dt>The broker delivers a message twice</dt><dd><span class="mark keep">One claim wins</span> A worker claims the job before it starts. The second worker is refused and skips the message.</dd></div>
+      <div><dt>No worker claimed the job</dt><dd><span class="mark again">Sent again</span> Nobody started it, so sending it again is safe.</dd></div>
+      <div><dt>The worker died halfway</dt><dd><span class="mark hold">Held for a person</span> The outcome is unknown. The job waits as an incident until someone decides to rerun, complete or fail it.</dd></div>
+    </dl>
+    <p class="limit">No system can promise that an outside call happens exactly once if a worker dies in the middle of it. zeebe-orch never repeats such a call silently, and every message carries an idempotency key that stays the same across runs, for you to pass on to your payment provider.</p>
+  </section>
+
+  <section id="path">
+    <h2>The path of a job</h2>
+    <ol class="path">
+      <li><h3>Fetch</h3><p>The orchestrator is the only thing that talks to Zeebe. It fetches jobs only while workers have room for them.</p></li>
+      <li><h3>Route</h3><p>Routes match on tenant, job type and BPMN headers. Traffic can be split by weight for a canary. While the weights stay the same, all jobs of a type in one process instance go to the same version.</p></li>
+      <li><h3>Store, then send</h3><p>The run is saved in PostgreSQL before its message goes to the broker, so a crash in between loses nothing.</p></li>
+      <li><h3>Claim and work</h3><p>A worker in any language takes the message, claims the job over HTTP and sends heartbeats while it works.</p></li>
+      <li><h3>Settle</h3><p>The answer is saved first, then delivered to Zeebe. Answers from replaced or evicted workers are refused.</p></li>
+    </ol>
+    <div class="brokers">
+      <p>Use the broker you already run:</p>
+      <ul><li>Redis Streams</li><li>Kafka</li><li>RabbitMQ</li><li>ActiveMQ Classic</li><li>your own, through a small Java interface</li></ul>
+    </div>
+  </section>
+
+  <section id="worker">
+    <h2>Write a worker</h2>
+    <p class="intro">It never connects to Zeebe. With Spring Boot, one dependency and one annotation are enough.</p>
+    <figure>
+      <figcaption>Java with <code>zeebe-orch-spring-boot-starter</code></figcaption>
+<pre tabindex="0"><code>@ZeebeOrchWorker("charge-card")
+Receipt charge(@Variable int amount, Job job) throws Exception {
+    <i>// done once, even if the job runs again</i>
+    String receipt = job.once("charge", String.class,
+            () -> bank.charge(amount, job.idempotencyKey()));
+    return new Receipt(receipt);
+}</code></pre>
+    </figure>
+    <figure>
+      <figcaption>Any language: a broker client and HTTP</figcaption>
+<pre tabindex="0"><code>job = json.loads(message["body"])
+lease = {"workerId": "billing-1",
+         "claimId": str(uuid4()),  <i># new for every message</i>
+         "leaseToken": job["leaseToken"],
+         "fencingEpoch": job["fencingEpoch"]}
+url = f"{ORCHESTRATOR}/v1/leases/{job['dispatchId']}"
+
+claim = http.post(f"{url}/heartbeat", json={"lease": lease})
+if claim.status_code == 409:
+    return  <i># another worker has it</i>
+
+receipt = charge(job["variables"]["amount"],
+                 idempotency_key=job["idempotencyKey"])
+
+http.post(f"{url}/complete", json={
+    "lease": lease,
+    "result": {"variables": {"receipt": receipt}}})</code></pre>
+    </figure>
+    <p class="after">There is a Python client too. Small workers can also be written in the browser, in JavaScript with npm libraries or in Scala with Maven libraries.</p>
+  </section>
+
+  <section id="status">
+    <h2>What works today</h2>
+    <p class="intro">Everything under “Tested” runs in the project's test suite against a real Camunda 8.10, PostgreSQL and brokers.</p>
+    <div class="status">
+      <div>
+        <h3>Tested</h3>
+        <ul>
+          <li>Protection from repeated runs: slow jobs, dead workers, restarts of the orchestrator and of Camunda</li>
+          <li>Two orchestrators side by side, one of which is killed</li>
+          <li>Redis Streams, Kafka, RabbitMQ and ActiveMQ Classic</li>
+          <li>Every kind of job: tasks, execution and user task listeners, ad-hoc sub-processes</li>
+          <li>Camunda's REST API through the orchestrator, with permissions and an audit log</li>
+          <li>Clients for Java, Spring Boot and Python</li>
+          <li>JavaScript and Scala workers in a sandbox, with libraries from npm and Maven Central</li>
+          <li>An order process with error events, a called process, and workers in three languages on three brokers</li>
+          <li>Sign-in with a password or OpenID Connect</li>
+          <li>Docker Compose with Grafana, Prometheus, Loki and Tempo</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Not there yet</h3>
+        <ul>
+          <li>Releases on Maven Central and ready images</li>
+          <li>Load tests</li>
+          <li>Files for Kubernetes</li>
+          <li>ActiveMQ Artemis</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p><a href="https://github.com/oson-code/zeebe-orch">Source on GitHub</a>, MIT licence</p>
+  <p>An independent project, not affiliated with Camunda. Zeebe and Camunda are trademarks of Camunda Services GmbH.</p>
+</footer>
+<script src="graph.js" defer></script>
+</body>
+</html>

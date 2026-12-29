@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="0007-create-idempotent-command" author="zeebe-orch">
+        <createTable tableName="idempotent_command" remarks="Answers of Camunda commands sent with an Idempotency-Key">
+            <column name="environment" type="VARCHAR(64)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="principal" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="idempotency_key" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="request_hash" type="VARCHAR(64)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="state" type="VARCHAR(8)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="status_code" type="INT"/>
+            <column name="content_type" type="VARCHAR(255)"/>
+            <column name="response_body" type="BYTEA"/>
+            <column name="created_at" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+            <column name="expires_at" type="TIMESTAMP WITH TIME ZONE">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addPrimaryKey tableName="idempotent_command" constraintName="pk_idempotent_command" columnNames="environment, principal, idempotency_key"/>
+        <sql>ALTER TABLE idempotent_command ADD CONSTRAINT ck_idempotent_command_state CHECK (state IN ('STARTED', 'DONE'))</sql>
+        <createIndex tableName="idempotent_command" indexName="ix_idempotent_command_expiry"><column name="expires_at"/></createIndex>
+        <rollback>
+            <dropTable tableName="idempotent_command"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

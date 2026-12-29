@@ -1,0 +1,62 @@
+# Takes traces from the programs and logs from Docker, and passes them on to Tempo and Loki.
+receivers:
+  otlp:
+    protocols:
+      grpc: { endpoint: 0.0.0.0:4317 }
+      http: { endpoint: 0.0.0.0:4318 }
+  # Docker's "fluentd" log driver
+  fluent_forward: { endpoint: 0.0.0.0:24224 }
+
+processors:
+  memory_limiter: { check_interval: 1s, limit_mib: 400, spike_limit_mib: 100 }
+  batch: { timeout: 1s }
+  resource:
+    attributes: [ { key: deployment.environment, value: "${env:ENVIRONMENT}", action: upsert } ]
+  # the driver's tag is the name of the service
+  transform/service:
+    error_mode: ignore
+    log_statements:
+      - set(log.attributes["service.name"], log.attributes["fluent.tag"])
+      - set(log.attributes["container.name"], log.attributes["container_name"])
+      - keep_keys(log.attributes, ["service.name", "container.name"])
+  groupbyattrs: { keys: [service.name, container.name] }
+  # our programs write JSON; everything else stays as it is
+  transform/json:
+    error_mode: ignore
+    log_statements:
+      - conditions: [ 'IsMatch(log.body, "^\\s*[{].*[}]\\s*$")' ]
+        statements:
+          - set(log.cache, ParseJSON(log.body))
+          # the Scala sandbox uses a smaller logger with other names
+          - set(log.cache["message"], log.cache["formattedMessage"]) where log.cache["formattedMessage"] != nil
+          - set(log.cache["logger_name"], log.cache["loggerName"]) where log.cache["loggerName"] != nil
+          - set(log.time, Time(log.cache["@timestamp"], "%Y-%m-%dT%H:%M:%S.%f%z")) where log.cache["@timestamp"] != nil
+          - set(log.attributes["level"], log.cache["level"]) where log.cache["level"] != nil
+          - set(log.trace_id.string, log.cache["traceId"]) where log.cache["traceId"] != nil
+          - set(log.span_id.string, log.cache["spanId"]) where log.cache["spanId"] != nil
+          - set(log.attributes["logger"], log.cache["logger_name"]) where log.cache["logger_name"] != nil
+          - set(log.attributes["dispatch"], log.cache["dispatchId"]) where log.cache["dispatchId"] != nil
+          - set(log.attributes["job_type"], log.cache["jobType"]) where log.cache["jobType"] != nil
+          - set(log.attributes["worker"], log.cache["worker"]) where log.cache["worker"] != nil
+          - set(log.attributes["version"], log.cache["version"]) where log.cache["version"] != nil
+          - set(log.attributes["data"], log.cache["data"]) where log.cache["data"] != nil
+          - set(log.body, Concat([log.cache["message"], log.cache["stack_trace"]], "\n")) where log.cache["message"] != nil and log.cache["stack_trace"] != nil
+          - set(log.body, log.cache["message"]) where log.cache["message"] != nil and log.cache["stack_trace"] == nil
+      - statements:
+          - set(log.severity_text, log.attributes["level"]) where log.attributes["level"] != nil
+
+exporters:
+  otlp_grpc/tempo: { endpoint: "tempo:4317", tls: { insecure: true } }
+  otlp_http/loki: { endpoint: "http://loki:3100/otlp" }
+
+extensions:
+  health_check: { endpoint: 0.0.0.0:13133 }
+
+service:
+  extensions: [health_check]
+  telemetry:
+    metrics:
+      readers: [ { pull: { exporter: { prometheus: { host: 0.0.0.0, port: 8888 } } } } ]
+  pipelines:
+    traces: { receivers: [otlp], processors: [memory_limiter, resource, batch], exporters: [otlp_grpc/tempo] }
+    logs: { receivers: [fluent_forward, otlp], processors: [memory_limiter, transform/service, groupbyattrs, transform/json, resource, batch], exporters: [otlp_http/loki] }

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <include file="changes/0001-access.xml" relativeToChangelogFile="true"/>
+    <include file="changes/0002-secret.xml" relativeToChangelogFile="true"/>
+    <include file="changes/0003-managed-worker.xml" relativeToChangelogFile="true"/>
+    <include file="changes/0004-worker.xml" relativeToChangelogFile="true"/>
+    <include file="changes/0005-route.xml" relativeToChangelogFile="true"/>
+    <include file="changes/0006-dispatch.xml" relativeToChangelogFile="true"/>
+    <include file="changes/0007-gateway.xml" relativeToChangelogFile="true"/>
+    <include file="changes/0008-audit.xml" relativeToChangelogFile="true"/>
+    <include file="changes/0009-i18n.xml" relativeToChangelogFile="true"/>
+
+</databaseChangeLog>

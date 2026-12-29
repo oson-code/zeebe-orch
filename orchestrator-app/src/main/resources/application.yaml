@@ -1,0 +1,145 @@
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  forward-headers-strategy: framework
+  servlet:
+    session:
+      timeout: 8h
+      cookie:
+        name: ZEEBE_ORCH_SESSION
+        http-only: true
+        same-site: lax
+        # browsers accept a secure cookie only over https, so local http setups turn this off
+        secure: ${SESSION_COOKIE_SECURE:true}
+
+spring:
+  application:
+    name: zeebe-orch
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/zeebe_orch}
+    username: ${DATABASE_USER:zeebe_orch}
+    password: ${DATABASE_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${DATABASE_POOL_SIZE:30}
+      # milliseconds
+      connection-timeout: 5000
+  liquibase:
+    change-log: classpath:/db/changelog/db.changelog-master.xml
+  session:
+    jdbc:
+      # Liquibase creates the tables
+      initialize-schema: never
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: false
+  grpc:
+    server:
+      # the worker calls again, for clients that prefer gRPC
+      port: ${GRPC_PORT:9090}
+  servlet:
+    multipart:
+      # the Camunda gateway passes uploads on unread
+      enabled: false
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:8081}
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  metrics:
+    tags:
+      application: ${spring.application.name}
+  observations:
+    enable:
+      # they would bury the steps of a job in its trace
+      "[spring.security]": false
+      "[tasks.scheduled.execution]": false
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:1.0}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTEL_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+  otlp:
+    metrics:
+      export:
+        # Prometheus scrapes them instead
+        enabled: false
+  logging:
+    export:
+      otlp:
+        # the container's output is collected instead
+        enabled: false
+
+logging:
+  structured:
+    format:
+      # "logstash" writes JSON for Loki; empty writes text for people
+      console: ${LOG_FORMAT:}
+
+access:
+  basic-enabled: ${ACCESS_BASIC_ENABLED:true}
+  first-admin:
+    username: ${FIRST_ADMIN_USERNAME:admin}
+    # no account is created while this is empty
+    password: ${FIRST_ADMIN_PASSWORD:}
+  # lets the JavaScript and Scala runtimes start together with the orchestrator
+  runtime-token: ${RUNTIME_TOKEN:}
+  oidc:
+    enabled: ${OIDC_ENABLED:false}
+    issuer-uri: ${OIDC_ISSUER_URI:}
+    client-id: ${OIDC_CLIENT_ID:}
+    client-secret: ${OIDC_CLIENT_SECRET:}
+    audience: ${OIDC_AUDIENCE:zeebe-orch}
+    roles-claim: ${OIDC_ROLES_CLAIM:realm_access.roles}
+    # members of this role are administrators
+    admin-role: ${OIDC_ADMIN_ROLE:}
+    display-name: ${OIDC_DISPLAY_NAME:Single sign-on}
+
+services:
+  camunda:
+    environments:
+      default:
+        grpc-address: ${CAMUNDA_GRPC_ADDRESS:http://localhost:26500}
+        rest-address: ${CAMUNDA_REST_ADDRESS:http://localhost:28088}
+        prefer-rest: ${CAMUNDA_PREFER_REST:true}
+        leases: ${CAMUNDA_LEASES:true}
+        operate-url: ${CAMUNDA_OPERATE_URL:}
+        auth:
+          method: ${CAMUNDA_AUTH_METHOD:none}
+          client-id: ${CAMUNDA_CLIENT_ID:}
+          secret: ${CAMUNDA_CLIENT_SECRET:}
+          token-url: ${CAMUNDA_TOKEN_URL:}
+          audience: ${CAMUNDA_AUDIENCE:}
+          scope: ${CAMUNDA_SCOPE:}
+  brokers:
+    default-transport: ${BROKER_DEFAULT:redis}
+    # one without an address is left out
+    transports:
+      redis:
+        uri: ${REDIS_URI:redis://localhost:6379}
+      kafka:
+        uri: ${KAFKA_URI:}
+      rabbitmq:
+        uri: ${RABBITMQ_URI:}
+      activemq:
+        uri: ${ACTIVEMQ_URI:}
+
+secrets:
+  active-key: ${SECRETS_ACTIVE_KEY:}
+
+links:
+  trace-url: ${TRACE_URL:}
+  logs-url: ${LOGS_URL:}

@@ -1,0 +1,82 @@
+# Grafana with metrics (Prometheus), logs (Loki) and traces (Tempo). Works with compose.yaml, or alone:
+#   docker compose -f compose.observability.yaml up -d
+# Then send traces to http://localhost:24318 and container logs to localhost:24224. See docs/observability.md.
+name: zeebe-orch
+
+x-service: &service
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  otel-collector:
+    <<: *service
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    command: [--config=/etc/otelcol/config.yaml]
+    ports:
+      - 127.0.0.1:24317:4317
+      - 127.0.0.1:24318:4318
+      - 127.0.0.1:24224:24224
+    environment: { ENVIRONMENT: "${ENVIRONMENT:-dev}" }
+    volumes: ["../config/otel-collector.yaml:/etc/otelcol/config.yaml:ro"]
+    mem_limit: 512m
+
+  prometheus:
+    <<: *service
+    image: prom/prometheus:v3.17.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yaml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${METRICS_RETENTION:-7d}
+      # links from a slow request to its trace
+      - --enable-feature=exemplar-storage
+    ports: ["127.0.0.1:${PROMETHEUS_PORT:-29090}:9090"]
+    volumes:
+      - ../config/prometheus:/etc/prometheus:ro
+      - prometheus:/prometheus
+    mem_limit: 1g
+
+  loki:
+    <<: *service
+    image: grafana/loki:3.6.24
+    command: [-config.file=/etc/loki/loki.yaml, -config.expand-env=true]
+    environment: { LOGS_RETENTION: "${LOGS_RETENTION:-168h}" }
+    volumes:
+      - ../config/loki.yaml:/etc/loki/loki.yaml:ro
+      - loki:/loki
+    mem_limit: 1g
+
+  tempo:
+    <<: *service
+    image: grafana/tempo:2.10.11
+    command: [-config.file=/etc/tempo/tempo.yaml, -config.expand-env=true]
+    environment: { TRACES_RETENTION: "${TRACES_RETENTION:-72h}" }
+    volumes:
+      - ../config/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - tempo:/var/tempo
+    mem_limit: 1g
+
+  grafana:
+    <<: *service
+    image: grafana/grafana:13.4.1
+    ports: ["127.0.0.1:${GRAFANA_PORT:-23001}:3000"]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?run scripts/dev-env first}
+      GF_USERS_DEFAULT_THEME: system
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/overview.json
+    volumes:
+      - ../config/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../config/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana:/var/lib/grafana
+    mem_limit: 512m
+    depends_on: [prometheus, loki, tempo]
+
+volumes:
+  prometheus:
+  loki:
+  tempo:
+  grafana:

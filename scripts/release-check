@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Builds what would go to Maven Central, checks it, and compiles the example projects against it.
+# Publishes nothing. Files are signed only when MAVEN_GPG_KEY is set.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root=$PWD
+work="$root/.cache/release-check"
+modules=$(paste -sd, scripts/release-modules)
+rm -rf "$work" && mkdir -p "$work/src"
+# a copy, so that nothing of the check stays in the project
+tar --exclude=./.cache --exclude=./.git --exclude=target -cf - . | tar -xf - -C "$work/src"
+
+flags=(-Prelease -DskipTests -DskipITs)
+[[ -n "${MAVEN_GPG_KEY:-}" ]] || flags+=(-Dgpg.skip)
+maven() {
+  local directory=$1; shift
+  docker run --rm --user "$(id -u):$(id -g)" -v "$work:/work" -v "$root/.cache/m2:/m2" -w "/work/$directory" -e HOME=/tmp -e MAVEN_CONFIG=/tmp/.m2 \
+    -e MAVEN_GPG_KEY -e MAVEN_GPG_PASSPHRASE maven:3.9-eclipse-temurin-21 mvn -B -ntp -q -Dmaven.repo.local=/m2/repository -Duser.home=/m2 "$@"
+}
+published="$root/.cache/m2/repository/uz/osoncode/zeebeorch"
+trap 'rm -rf "$published"' EXIT
+rm -rf "$published"
+
+maven src install -T1C "${flags[@]}" -pl "$modules"
+python3 scripts/release_check.py "$published" "${MAVEN_GPG_KEY:+signed}"
+for example in java-worker spring-boot-worker; do
+  maven "src/examples/$example" package
+  echo "ok   examples/$example compiles against the published files"
+done

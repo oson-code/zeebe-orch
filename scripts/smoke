@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""Checks the running Compose stack from end to end, in about a minute.
+
+A process with a JavaScript worker (which imports an npm library) and a Scala worker has to finish. With the monitoring
+files, its job is then followed through trace, logs and metrics, and neither a secret nor a variable may show up there.
+"""
+import base64
+import json
+import re
+import secrets
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime
+from pathlib import Path
+
+ORCHESTRATOR = "http://localhost:28080"
+GRAFANA = "http://localhost:23001"
+CAMUNDA = "/v1/environments/default/camunda/v2"
+ENV_FILE = Path(__file__).resolve().parent.parent / "deploy/compose/.env"
+SETTINGS = dict(re.findall(r"^([A-Z_]+)=(.*)$", ENV_FILE.read_text(), re.M))
+
+JAVASCRIPT = """import { addDays, formatISO } from 'date-fns';
+
+export default async function (job, ctx) {
+  console.log('the key is', ctx.secrets.API_KEY);
+  return { due: formatISO(addDays(new Date(2026, 0, 30), 3), { representation: 'date' }) };
+}"""
+
+SCALA = """import zeebeorch.*
+
+object Doubled extends Worker:
+  def handle(job: Job, ctx: Ctx): Answer =
+    println(s"the key is ${ctx.secrets("API_KEY")}")
+    complete(ujson.Obj("doubled" -> job.variables("sum").num * 2))
+"""
+
+PROCESS = """<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="smoke" targetNamespace="http://zeebe-orch">
+  <bpmn:process id="{name}" isExecutable="true">
+    <bpmn:startEvent id="start" />
+    <bpmn:sequenceFlow id="f1" sourceRef="start" targetRef="js" />
+    <bpmn:serviceTask id="js"><bpmn:extensionElements><zeebe:taskDefinition type="{name}-js" /></bpmn:extensionElements></bpmn:serviceTask>
+    <bpmn:sequenceFlow id="f2" sourceRef="js" targetRef="scala" />
+    <bpmn:serviceTask id="scala"><bpmn:extensionElements><zeebe:taskDefinition type="{name}-scala" /></bpmn:extensionElements></bpmn:serviceTask>
+    <bpmn:sequenceFlow id="f3" sourceRef="scala" targetRef="end" />
+    <bpmn:endEvent id="end" />
+  </bpmn:process>
+</bpmn:definitions>"""
+
+
+class Failed(Exception):
+    pass
+
+
+def call(base, path, body=None, method=None, user="", password="", content_type="application/json"):
+    data = body if isinstance(body, (bytes, type(None))) else json.dumps(body).encode()
+    request = urllib.request.Request(base + path, data=data, method=method or ("GET" if data is None else "POST"))
+    if user:
+        request.add_header("Authorization", f"Basic {base64.b64encode(f'{user}:{password}'.encode()).decode()}")
+    if data is not None:
+        request.add_header("Content-Type", content_type)
+    try:
+        with urllib.request.urlopen(request, timeout=30) as answer:
+            text = answer.read()
+            return json.loads(text) if text else None
+    except urllib.error.HTTPError as e:
+        raise Failed(f"{request.method} {path}: {e.code} {e.read().decode()[:400]}") from None
+
+
+def api(path, body=None, method=None, **more):
+    return call(ORCHESTRATOR, path, body, method, SETTINGS["FIRST_ADMIN_USERNAME"], SETTINGS["FIRST_ADMIN_PASSWORD"], **more)
+
+
+def grafana(source, path, **query):
+    text = f"?{urllib.parse.urlencode(query)}" if query else ""
+    return call(GRAFANA, f"/api/datasources/proxy/uid/{source}{path}{text}", user="admin", password=SETTINGS["GRAFANA_PASSWORD"])
+
+
+def until(what, seconds, attempt):
+    """Asks again until there is an answer, and returns it."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if found := attempt():
+            return found
+        time.sleep(0.5)
+    raise Failed(f"{what}: nothing within {seconds} s")
+
+
+def withdraw(name):
+    """So that the workers of many checks don't pile up."""
+    for pool in api("/v1/pools"):
+        if pool["jobType"].startswith(name):
+            api(f"/v1/pools/{pool['id']}/drain", method="POST")
+
+
+def say(text):
+    print(f"ok   {text}", flush=True)
+
+
+def deploy_worker(job_type, language, version):
+    worker = api("/v1/managed-workers", {"name": job_type, "environment": "default", "tenantId": "<default>", "jobType": job_type, "language": language})["id"]
+    return api(f"/v1/managed-workers/{worker}/versions", version)["id"]
+
+
+def finish_build(version):
+    built = until("the build", 90, lambda: (seen := api(f"/v1/managed-workers/versions/{version}"))["buildStatus"] in ("READY", "FAILED") and seen)
+    if built["buildStatus"] == "FAILED":
+        raise Failed(f"the build failed: {built['buildLog']}")
+    api(f"/v1/managed-workers/versions/{version}/deploy", {"weightBp": 10_000})
+    until("a running worker", 30, lambda: ((api(f"/v1/managed-workers/versions/{version}").get("pool") or {}).get("workers") or 0) > 0)
+
+
+def deploy_process(name):
+    border = secrets.token_hex(8)
+    file = f'--{border}\r\nContent-Disposition: form-data; name="resources"; filename="{name}.bpmn"\r\nContent-Type: application/xml\r\n\r\n{PROCESS.format(name=name)}\r\n--{border}--\r\n'
+    api(f"{CAMUNDA}/deployments", file.encode(), content_type=f"multipart/form-data; boundary={border}")
+
+
+def run_process(name, secret, marker):
+    key = api("/v1/secrets", {"tenantId": "<default>", "name": name, "value": secret}, "PUT")["id"]
+    versions = [deploy_worker(f"{name}-js", "JAVASCRIPT", {"sourceCode": JAVASCRIPT, "libraries": {"date-fns": "4.1.0"}, "secrets": {"API_KEY": key}}),
+                deploy_worker(f"{name}-scala", "SCALA", {"sourceCode": SCALA, "secrets": {"API_KEY": key}})]
+    for version in versions:
+        finish_build(version)
+    say("a JavaScript worker with an npm library and a Scala worker are built and run")
+    deploy_process(name)
+    instance = api(f"{CAMUNDA}/process-instances", {"processDefinitionId": name, "variables": {"sum": 21, "customer": marker}})["processInstanceKey"]
+    began = time.monotonic()
+    until("the end of the process", 40, lambda: api(f"{CAMUNDA}/process-instances/search", {"filter": {"processInstanceKey": instance, "state": "COMPLETED"}})["items"])
+    found = {item["name"]: json.loads(item["value"]) for item in api(f"{CAMUNDA}/variables/search", {"filter": {"processInstanceKey": instance}})["items"]}
+    if found.get("due") != "2026-02-02" or found.get("doubled") != 42:
+        raise Failed(f"unexpected results: {found}")
+    say(f"the process finished in {time.monotonic() - began:.1f} s with the results of both workers")
+    return api(f"/v1/dispatches?processInstanceKey={instance}")["content"]
+
+
+def spans(trace_id):
+    trace = grafana("tempo", f"/api/traces/{trace_id}")
+    return [(dict((a["key"], a["value"].get("stringValue")) for a in batch["resource"]["attributes"]).get("service.name"), span["name"])
+            for batch in trace.get("batches", []) for scope in batch["scopeSpans"] for span in scope["spans"]], json.dumps(trace)
+
+
+def try_spans(trace_id, services):
+    try:
+        found, text = spans(trace_id)
+    except Failed:
+        return None
+    return (found, text) if services <= {service for service, _ in found} else None
+
+
+def logs(query):
+    now = time.time_ns()
+    answer = grafana("loki", "/loki/api/v1/query_range", query=query, start=now - 15 * 60 * 10**9, end=now, limit=500)
+    return [(stream["stream"].get("service_name"), line) for stream in answer["data"]["result"] for _, line in stream["values"]]
+
+
+def metric(query):
+    result = grafana("prometheus", "/api/v1/query", query=query)["data"]["result"]
+    return float(result[0]["value"][1]) if result else None
+
+
+def check_monitoring(name, runs, secret, marker):
+    for run in runs:
+        runtime = "zeebe-orch-runtime-js" if run["jobType"].endswith("-js") else "zeebe-orch-runtime-scala"
+        found, text = until(f"the trace of {run['jobType']}", 30, lambda: try_spans(run["traceId"], {"zeebe-orch", runtime}))
+        if marker in text or secret in text:
+            raise Failed("the trace contains a variable or a secret")
+        say(f"one trace covers {run['jobType'].removeprefix(name)[1:]}: {', '.join(dict.fromkeys(f'{service}: {span}' for service, span in found))}")
+        lines = until(f"the logs of {run['jobType']}", 30, lambda: [found for found in logs(f'{{service_name=~".+"}} | trace_id="{run["traceId"]}"') if "the key is" in found[1]])
+        if "***API_KEY***" not in lines[0][1]:
+            raise Failed(f"the secret is not hidden: {lines[0][1]}")
+        if lines[0][0] != runtime:
+            raise Failed(f"traces and logs use different names: {runtime}, {lines[0][0]}")
+    say("the same trace IDs find the log lines of both workers, with the secret hidden")
+    for what, text in {"secret": secret, "variable": marker}.items():
+        # the query itself is logged by Loki and Grafana
+        if leaked := logs(f'{{service_name=~".+", service_name!~"loki|grafana|tempo"}} |= `{text}`'):
+            raise Failed(f"a {what} is in the logs of {leaked[0][0]}: {leaked[0][1][:300]}")
+    say("neither the secret nor the variable is in the logs")
+    down = [target["labels"]["job"] for target in grafana("prometheus", "/api/v1/targets")["data"]["activeTargets"] if target["health"] != "up"]
+    if down:
+        raise Failed(f"Prometheus cannot reach {down}")
+    # Prometheus may have looked between the two jobs, so one is not wrong yet
+    count = until("the metrics of both jobs", 40, lambda: (seen := metric(f'sum(zeebe_orch_job_time_seconds_count{{job_type=~"{name}.*"}})')) and seen >= len(runs) and seen)
+    if count != len(runs):
+        raise Failed(f"{count} jobs measured instead of {len(runs)}")
+    say(f"Prometheus reaches everything and counted {count:.0f} jobs")
+
+
+def main():
+    name, secret, marker = f"smoke-{datetime.now():%H%M%S}", f"s3cr3t-{secrets.token_hex(8)}", f"customer-{secrets.token_hex(8)}"
+    methods = call(ORCHESTRATOR, "/v1/auth/methods")
+    say(f"the orchestrator answers; ways to sign in: {methods}")
+    brokers = api("/v1/system")["transports"]
+    if broken := [broker["name"] for broker in brokers if not broker["healthy"]]:
+        raise Failed(f"the orchestrator does not reach {', '.join(broken)}")
+    say(f"it reaches its brokers: {', '.join(broker['name'] for broker in brokers)}")
+    runs = run_process(name, secret, marker)
+    if len(runs) != 2 or any(run["state"] != "COMPLETED" or run["attempt"] != 1 for run in runs):
+        raise Failed(f"unexpected runs: {runs}")
+    say("each job ran exactly once")
+    if "--no-monitoring" not in sys.argv:
+        check_monitoring(name, runs, secret, marker)
+    withdraw(name)
+
+
+try:
+    main()
+except Failed as e:
+    print(f"FAIL {e}")
+    sys.exit(1)

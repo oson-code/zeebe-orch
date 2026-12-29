@@ -1,0 +1,23 @@
+global: { scrape_interval: 10s, evaluation_interval: 10s }
+
+rule_files: [alerts.yaml]
+
+# Services are found by name, so one that is not part of this setup raises no alarm.
+scrape_configs:
+  - job_name: orchestrator
+    metrics_path: /actuator/prometheus
+    dns_sd_configs: [ { names: [orchestrator], type: A, port: 8081, refresh_interval: 10s } ]
+  - job_name: runtime
+    metrics_path: /actuator/prometheus
+    dns_sd_configs: [ { names: [runtime-js, runtime-scala], type: A, port: 8081, refresh_interval: 10s } ]
+  - job_name: camunda
+    metrics_path: /actuator/prometheus
+    dns_sd_configs: [ { names: [camunda], type: A, port: 9600, refresh_interval: 10s } ]
+  - job_name: rabbitmq
+    dns_sd_configs: [ { names: [rabbitmq], type: A, port: 15692, refresh_interval: 10s } ]
+  - job_name: otel-collector
+    dns_sd_configs: [ { names: [otel-collector], type: A, port: 8888, refresh_interval: 10s } ]
+  - job_name: loki
+    dns_sd_configs: [ { names: [loki], type: A, port: 3100, refresh_interval: 10s } ]
+  - job_name: tempo
+    dns_sd_configs: [ { names: [tempo], type: A, port: 3200, refresh_interval: 10s } ]

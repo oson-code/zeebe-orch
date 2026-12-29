@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>uz.osoncode.zeebeorch</groupId>
+        <artifactId>zeebe-orch-parent</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+        <relativePath>../../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>zeebe-orch-client</artifactId>
+    <name>zeebe-orch Java client</name>
+    <description>Runs Camunda 8 jobs from zeebe-orch in a Java program. Redis Streams works out of the box; other brokers need their transport</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>uz.osoncode.zeebeorch</groupId>
+            <artifactId>zeebe-orch-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>uz.osoncode.zeebeorch</groupId>
+            <artifactId>zeebe-orch-transport-spi</artifactId>
+        </dependency>
+        <!-- the orchestrator's default broker, so that this one dependency is enough to start -->
+        <dependency>
+            <groupId>uz.osoncode.zeebeorch</groupId>
+            <artifactId>zeebe-orch-transport-redis</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
+        <!-- only the interfaces: nothing is recorded unless the program sets up OpenTelemetry -->
+        <dependency>
+            <groupId>io.opentelemetry</groupId>
+            <artifactId>opentelemetry-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>ch.qos.logback</groupId>
+            <artifactId>logback-classic</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

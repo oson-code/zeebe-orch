@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+    <changeSet id="0003-create-reject-change" author="zeebe-orch">
+        <sql splitStatements="false">
+            CREATE FUNCTION reject_change() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                RAISE EXCEPTION '% rows are immutable', TG_TABLE_NAME USING ERRCODE = 'integrity_constraint_violation';
+            END;
+            $$
+        </sql>
+        <rollback>
+            <sql>DROP FUNCTION reject_change()</sql>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="0003-create-managed-worker" author="zeebe-orch">
+        <createTable tableName="managed_worker" remarks="A worker written in the UI">
+            <column name="id" type="UUID" defaultValueComputed="gen_random_uuid()">
+                <constraints primaryKey="true" primaryKeyName="pk_managed_worker" nullable="false"/>
+            </column>
+            <column name="name" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="environment" type="VARCHAR(64)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="tenant_id" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="job_type" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="language" type="VARCHAR(16)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="description" type="VARCHAR(1024)"/>
+            <column name="created_by" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_at" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <sql>ALTER TABLE managed_worker ADD CONSTRAINT ck_managed_worker_language CHECK (language IN ('JAVASCRIPT', 'SCALA'))</sql>
+        <addUniqueConstraint tableName="managed_worker" constraintName="ux_managed_worker_name" columnNames="environment, tenant_id, name"/>
+        <rollback>
+            <dropTable tableName="managed_worker"/>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="0003-create-managed-worker-version" author="zeebe-orch">
+        <createTable tableName="managed_worker_version" remarks="One published version of the code. Never changes after insert">
+            <column name="id" type="UUID" defaultValueComputed="gen_random_uuid()">
+                <constraints primaryKey="true" primaryKeyName="pk_managed_worker_version" nullable="false"/>
+            </column>
+            <column name="managed_worker_id" type="UUID">
+                <constraints nullable="false" foreignKeyName="fk_managed_worker_version_managed_worker_id" referencedTableName="managed_worker" referencedColumnNames="id"/>
+            </column>
+            <column name="version_number" type="INT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="source_code" type="TEXT">
+                <constraints nullable="false"/>
+            </column>
+            <column name="source_sha256" type="VARCHAR(64)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="transport" type="VARCHAR(32)" remarks="The broker that carries its jobs">
+                <constraints nullable="false"/>
+            </column>
+            <column name="libraries" type="JSONB" remarks="Third-party libraries by name, with exact versions">
+                <constraints nullable="false"/>
+            </column>
+            <column name="limits" type="JSONB" remarks="Time, CPU, memory and output caps">
+                <constraints nullable="false"/>
+            </column>
+            <column name="egress_allowlist" type="JSONB" remarks="Hosts ctx.http may reach">
+                <constraints nullable="false"/>
+            </column>
+            <column name="camunda_permissions" type="JSONB" remarks="Gateway operations ctx.camunda may call">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_by" type="VARCHAR(255)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_at" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="now()">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addUniqueConstraint tableName="managed_worker_version" constraintName="ux_managed_worker_version_number" columnNames="managed_worker_id, version_number"/>
+        <sql splitStatements="false">CREATE TRIGGER tr_managed_worker_version_immutable BEFORE UPDATE ON managed_worker_version FOR EACH ROW EXECUTE FUNCTION reject_change()</sql>
+        <rollback>
+            <dropTable tableName="managed_worker_version"/>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="0003-create-managed-worker-secret" author="zeebe-orch">
+        <createTable tableName="managed_worker_secret" remarks="Which secret a version sees, and under which name">
+            <column name="version_id" type="UUID">
+                <constraints nullable="false" foreignKeyName="fk_managed_worker_secret_version_id" referencedTableName="managed_worker_version" referencedColumnNames="id"/>
+            </column>
+            <column name="alias" type="VARCHAR(128)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="secret_id" type="UUID">
+                <constraints nullable="false" foreignKeyName="fk_managed_worker_secret_secret_id" referencedTableName="secret" referencedColumnNames="id"/>
+            </column>
+        </createTable>
+        <addPrimaryKey tableName="managed_worker_secret" constraintName="pk_managed_worker_secret" columnNames="version_id, alias"/>
+        <sql splitStatements="false">CREATE TRIGGER tr_managed_worker_secret_immutable BEFORE UPDATE ON managed_worker_secret FOR EACH ROW EXECUTE FUNCTION reject_change()</sql>
+        <rollback>
+            <dropTable tableName="managed_worker_secret"/>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="0003-create-managed-worker-build" author="zeebe-orch">
+        <createTable tableName="managed_worker_build" remarks="Build result of a version. Separate, so the version itself stays immutable">
+            <column name="version_id" type="UUID">
+                <constraints primaryKey="true" primaryKeyName="pk_managed_worker_build" nullable="false" foreignKeyName="fk_managed_worker_build_version_id" referencedTableName="managed_worker_version" referencedColumnNames="id"/>
+            </column>
+            <column name="status" type="VARCHAR(16)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="artifact" type="BYTEA"/>
+            <column name="artifact_sha256" type="VARCHAR(64)"/>
+            <column name="log" type="TEXT"/>
+            <column name="builder_id" type="VARCHAR(128)"/>
+            <column name="started_at" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="finished_at" type="TIMESTAMP WITH TIME ZONE"/>
+        </createTable>
+        <sql>ALTER TABLE managed_worker_build ADD CONSTRAINT ck_managed_worker_build_status CHECK (status IN ('PENDING', 'BUILDING', 'READY', 'FAILED'))</sql>
+        <rollback>
+            <dropTable tableName="managed_worker_build"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

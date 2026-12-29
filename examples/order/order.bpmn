@@ -1,0 +1,521 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" xmlns:modeler="http://camunda.org/schema/modeler/1.0" id="definitions" targetNamespace="http://bpmn.io/schema/bpmn" modeler:executionPlatform="Camunda Cloud" modeler:executionPlatformVersion="8.10.0">
+  <bpmn:process id="order-fulfilment" name="Fulfil an Order" isExecutable="true">
+    <bpmn:documentation>Checks an order, has large ones approved, reserves the items while the card is charged, and waits until the parcel has arrived.
+Input:  orderRequest {orderId, customer, cardToken, items: [{sku, quantity, price}]}
+Output: orderResponse {success, code, message, data}</bpmn:documentation>
+    <bpmn:startEvent id="Start_Order" name="Order Received">
+      <bpmn:documentation>Started by the shop with orderRequest.</bpmn:documentation>
+      <bpmn:outgoing>Flow_Start_Order_Task_Order_Check</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:serviceTask id="Task_Order_Check" name="Check Order">
+      <bpmn:documentation>Worker order-check. Adds up the order. Consumes orderRequest, produces orderSummary {total, itemCount}.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="order-check" retries="3" />
+        <zeebe:ioMapping>
+          <zeebe:input source="= orderRequest" target="order" />
+          <zeebe:output source="= orderSummary" target="orderSummary" />
+        </zeebe:ioMapping>
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_Start_Order_Task_Order_Check</bpmn:incoming>
+      <bpmn:outgoing>Flow_Task_Order_Check_Gw_Order_Large</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:boundaryEvent id="BE_Order_Check" name="Order Invalid" attachedToRef="Task_Order_Check">
+      <bpmn:documentation>Catches ORDER_INVALID and sets orderResponse.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:ioMapping>
+          <zeebe:output source="= {success: false, code: errorCode, message: errorMessage, data: null}" target="orderResponse" />
+        </zeebe:ioMapping>
+      </bpmn:extensionElements>
+      <bpmn:outgoing>Flow_BE_Order_Check_End_Order_Invalid</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="Def_BE_Order_Check" errorRef="Err_OrderInvalid" />
+    </bpmn:boundaryEvent>
+    <bpmn:endEvent id="End_Order_Invalid" name="Order Refused">
+      <bpmn:documentation>The order was wrong. Nothing was reserved or charged.</bpmn:documentation>
+      <bpmn:incoming>Flow_BE_Order_Check_End_Order_Invalid</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:exclusiveGateway id="Gw_Order_Large" name="Large Order?" default="Flow_Gw_Order_Large_Gw_Order_Merge">
+      <bpmn:documentation>Decides on orderSummary.total.
+above 1000 → Approve Large Order
+otherwise → go on</bpmn:documentation>
+      <bpmn:incoming>Flow_Task_Order_Check_Gw_Order_Large</bpmn:incoming>
+      <bpmn:outgoing>Flow_Gw_Order_Large_User_Order_Approve</bpmn:outgoing>
+      <bpmn:outgoing>Flow_Gw_Order_Large_Gw_Order_Merge</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:userTask id="User_Order_Approve" name="Approve Large Order">
+      <bpmn:documentation>A person looks at the order. Completes with approved (true or false).</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:userTask />
+        <zeebe:assignmentDefinition candidateGroups="sales" />
+        <zeebe:ioMapping>
+          <zeebe:input source="= orderSummary" target="orderSummary" />
+          <zeebe:output source="= approved" target="approved" />
+        </zeebe:ioMapping>
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_Gw_Order_Large_User_Order_Approve</bpmn:incoming>
+      <bpmn:outgoing>Flow_User_Order_Approve_Gw_Order_Approved</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:exclusiveGateway id="Gw_Order_Approved" name="Approved?" default="Flow_Gw_Order_Approved_Script_Order_Rejected">
+      <bpmn:documentation>Decides on approved.
+true → go on
+otherwise → Order Rejected</bpmn:documentation>
+      <bpmn:incoming>Flow_User_Order_Approve_Gw_Order_Approved</bpmn:incoming>
+      <bpmn:outgoing>Flow_Gw_Order_Approved_Gw_Order_Merge</bpmn:outgoing>
+      <bpmn:outgoing>Flow_Gw_Order_Approved_Script_Order_Rejected</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:scriptTask id="Script_Order_Rejected" name="Set Rejected Response">
+      <bpmn:documentation>Writes orderResponse.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:script expression="= {success: false, code: &#34;REJECTED&#34;, message: &#34;Nobody approved the order&#34;, data: null}" resultVariable="orderResponse" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_Gw_Order_Approved_Script_Order_Rejected</bpmn:incoming>
+      <bpmn:outgoing>Flow_Script_Order_Rejected_End_Order_Rejected</bpmn:outgoing>
+    </bpmn:scriptTask>
+    <bpmn:endEvent id="End_Order_Rejected" name="Order Rejected">
+      <bpmn:documentation>A person said no. Nothing was reserved or charged.</bpmn:documentation>
+      <bpmn:incoming>Flow_Script_Order_Rejected_End_Order_Rejected</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:exclusiveGateway id="Gw_Order_Merge" name="Go On">
+      <bpmn:documentation>Joins small orders with approved large ones.</bpmn:documentation>
+      <bpmn:incoming>Flow_Gw_Order_Large_Gw_Order_Merge</bpmn:incoming>
+      <bpmn:incoming>Flow_Gw_Order_Approved_Gw_Order_Merge</bpmn:incoming>
+      <bpmn:outgoing>Flow_Gw_Order_Merge_Gw_Order_Fork</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:parallelGateway id="Gw_Order_Fork" name="Reserve and Pay">
+      <bpmn:documentation>Reserving and paying go on at the same time.</bpmn:documentation>
+      <bpmn:incoming>Flow_Gw_Order_Merge_Gw_Order_Fork</bpmn:incoming>
+      <bpmn:outgoing>Flow_Gw_Order_Fork_Task_Order_Reserve</bpmn:outgoing>
+      <bpmn:outgoing>Flow_Gw_Order_Fork_Call_Order_Payment</bpmn:outgoing>
+    </bpmn:parallelGateway>
+    <bpmn:serviceTask id="Task_Order_Reserve" name="Reserve Items">
+      <bpmn:documentation>Worker item-reserve, one job for each item. Consumes reserveRequest {orderId, sku, quantity}, produces reservation {sku, place, until}.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="item-reserve" retries="3" />
+        <zeebe:ioMapping>
+          <zeebe:input source="= {orderId: orderRequest.orderId, sku: item.sku, quantity: item.quantity}" target="reserveRequest" />
+          <zeebe:output source="= reservation" target="reservation" />
+        </zeebe:ioMapping>
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_Gw_Order_Fork_Task_Order_Reserve</bpmn:incoming>
+      <bpmn:outgoing>Flow_Task_Order_Reserve_Gw_Order_Reserved</bpmn:outgoing>
+      <bpmn:multiInstanceLoopCharacteristics>
+        <bpmn:extensionElements>
+          <zeebe:loopCharacteristics inputCollection="= orderRequest.items" inputElement="item" outputCollection="reservations" outputElement="= reservation" />
+        </bpmn:extensionElements>
+      </bpmn:multiInstanceLoopCharacteristics>
+    </bpmn:serviceTask>
+    <bpmn:boundaryEvent id="BE_Order_Reserve" name="Out of Stock" attachedToRef="Task_Order_Reserve">
+      <bpmn:documentation>Catches OUT_OF_STOCK, stops the other reservations and sets reserveError.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:ioMapping>
+          <zeebe:output source="= {code: errorCode, message: errorMessage, data: null}" target="reserveError" />
+        </zeebe:ioMapping>
+      </bpmn:extensionElements>
+      <bpmn:outgoing>Flow_BE_Order_Reserve_Gw_Order_Reserved</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="Def_BE_Order_Reserve" errorRef="Err_OutOfStock" />
+    </bpmn:boundaryEvent>
+    <bpmn:exclusiveGateway id="Gw_Order_Reserved" name="Reserving Is Over">
+      <bpmn:documentation>Joins the good and the bad end of reserving.</bpmn:documentation>
+      <bpmn:incoming>Flow_Task_Order_Reserve_Gw_Order_Reserved</bpmn:incoming>
+      <bpmn:incoming>Flow_BE_Order_Reserve_Gw_Order_Reserved</bpmn:incoming>
+      <bpmn:outgoing>Flow_Gw_Order_Reserved_Gw_Order_Join</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:callActivity id="Call_Order_Payment" name="Take Payment">
+      <bpmn:documentation>Calls order-payment. Consumes chargeRequest {orderId, amount, cardToken}, produces chargeResponse {success, code, message, data}.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:calledElement processId="order-payment" propagateAllChildVariables="false" propagateAllParentVariables="false" />
+        <zeebe:ioMapping>
+          <zeebe:input source="= {orderId: orderRequest.orderId, amount: orderSummary.total, cardToken: orderRequest.cardToken}" target="chargeRequest" />
+          <zeebe:output source="= chargeResponse" target="chargeResponse" />
+        </zeebe:ioMapping>
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_Gw_Order_Fork_Call_Order_Payment</bpmn:incoming>
+      <bpmn:outgoing>Flow_Call_Order_Payment_Gw_Order_Join</bpmn:outgoing>
+    </bpmn:callActivity>
+    <bpmn:parallelGateway id="Gw_Order_Join" name="Both Done">
+      <bpmn:documentation>Waits for reserving and paying.</bpmn:documentation>
+      <bpmn:incoming>Flow_Gw_Order_Reserved_Gw_Order_Join</bpmn:incoming>
+      <bpmn:incoming>Flow_Call_Order_Payment_Gw_Order_Join</bpmn:incoming>
+      <bpmn:outgoing>Flow_Gw_Order_Join_Gw_Order_Ready</bpmn:outgoing>
+    </bpmn:parallelGateway>
+    <bpmn:exclusiveGateway id="Gw_Order_Ready" name="Paid and Reserved?" default="Flow_Gw_Order_Ready_Task_Order_Undo">
+      <bpmn:documentation>Decides on chargeResponse.success and reserveError.
+paid, and everything reserved → Send Confirmation
+otherwise → Undo Order</bpmn:documentation>
+      <bpmn:incoming>Flow_Gw_Order_Join_Gw_Order_Ready</bpmn:incoming>
+      <bpmn:outgoing>Flow_Gw_Order_Ready_Task_Order_Confirm</bpmn:outgoing>
+      <bpmn:outgoing>Flow_Gw_Order_Ready_Task_Order_Undo</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:serviceTask id="Task_Order_Confirm" name="Send Confirmation">
+      <bpmn:documentation>Worker order-confirm. Writes to the customer. Consumes confirmRequest {customer, orderId, receipt, places}, produces letter.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="order-confirm" retries="3" />
+        <zeebe:ioMapping>
+          <zeebe:input source="= {customer: orderRequest.customer, orderId: orderRequest.orderId, receipt: chargeResponse.data.receipt, places: reservations.place}" target="confirmRequest" />
+          <zeebe:output source="= letter" target="letter" />
+        </zeebe:ioMapping>
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_Gw_Order_Ready_Task_Order_Confirm</bpmn:incoming>
+      <bpmn:outgoing>Flow_Task_Order_Confirm_MsgCatch_Order_Delivered</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:boundaryEvent id="BE_Order_Confirm" name="Letter Refused" attachedToRef="Task_Order_Confirm">
+      <bpmn:documentation>Catches LETTER_REFUSED. The parcel goes out all the same.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:ioMapping>
+          <zeebe:output source="= errorMessage" target="letter" />
+        </zeebe:ioMapping>
+      </bpmn:extensionElements>
+      <bpmn:outgoing>Flow_BE_Order_Confirm_MsgCatch_Order_Delivered</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="Def_BE_Order_Confirm" errorRef="Err_LetterRefused" />
+    </bpmn:boundaryEvent>
+    <bpmn:intermediateCatchEvent id="MsgCatch_Order_Delivered" name="Wait: Parcel Delivered">
+      <bpmn:documentation>Waits for the message order-delivered from the courier's system, then sets orderResponse.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:ioMapping>
+          <zeebe:output source='= {success: true, code: "OK", message: "Order delivered", data: {receipt: chargeResponse.data.receipt, reservations: reservations, letter: letter}}' target="orderResponse" />
+        </zeebe:ioMapping>
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_Task_Order_Confirm_MsgCatch_Order_Delivered</bpmn:incoming>
+      <bpmn:incoming>Flow_BE_Order_Confirm_MsgCatch_Order_Delivered</bpmn:incoming>
+      <bpmn:outgoing>Flow_MsgCatch_Order_Delivered_End_Order_Delivered</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="Def_MsgCatch_Order_Delivered" messageRef="Msg_OrderDelivered" />
+    </bpmn:intermediateCatchEvent>
+    <bpmn:endEvent id="End_Order_Delivered" name="Order Delivered">
+      <bpmn:documentation>The customer has the parcel.</bpmn:documentation>
+      <bpmn:incoming>Flow_MsgCatch_Order_Delivered_End_Order_Delivered</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:serviceTask id="Task_Order_Undo" name="Undo Order">
+      <bpmn:documentation>Worker order-undo. Gives back the items and the money. Consumes undoRequest {orderId, receipt}, sets orderResponse.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="order-undo" retries="3" />
+        <zeebe:ioMapping>
+          <zeebe:input source="= {orderId: orderRequest.orderId, receipt: if chargeResponse.success then chargeResponse.data.receipt else null}" target="undoRequest" />
+          <zeebe:output source="= if chargeResponse.success then {success: false, code: reserveError.code, message: reserveError.message, data: null} else chargeResponse" target="orderResponse" />
+        </zeebe:ioMapping>
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_Gw_Order_Ready_Task_Order_Undo</bpmn:incoming>
+      <bpmn:outgoing>Flow_Task_Order_Undo_End_Order_Undone</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:boundaryEvent id="BE_Order_Undo" name="Undo Refused" attachedToRef="Task_Order_Undo">
+      <bpmn:documentation>Catches UNDO_REFUSED and sets orderResponse.</bpmn:documentation>
+      <bpmn:extensionElements>
+        <zeebe:ioMapping>
+          <zeebe:output source="= {success: false, code: errorCode, message: errorMessage, data: null}" target="orderResponse" />
+        </zeebe:ioMapping>
+      </bpmn:extensionElements>
+      <bpmn:outgoing>Flow_BE_Order_Undo_End_Order_UndoRefused</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="Def_BE_Order_Undo" errorRef="Err_UndoRefused" />
+    </bpmn:boundaryEvent>
+    <bpmn:endEvent id="End_Order_Undone" name="Order Undone">
+      <bpmn:documentation>Nothing is reserved or charged any more.</bpmn:documentation>
+      <bpmn:incoming>Flow_Task_Order_Undo_End_Order_Undone</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:endEvent id="End_Order_UndoRefused" name="Order Not Undone">
+      <bpmn:documentation>A person has to look at the order.</bpmn:documentation>
+      <bpmn:incoming>Flow_BE_Order_Undo_End_Order_UndoRefused</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="Flow_Start_Order_Task_Order_Check" sourceRef="Start_Order" targetRef="Task_Order_Check" />
+    <bpmn:sequenceFlow id="Flow_Task_Order_Check_Gw_Order_Large" sourceRef="Task_Order_Check" targetRef="Gw_Order_Large" />
+    <bpmn:sequenceFlow id="Flow_BE_Order_Check_End_Order_Invalid" sourceRef="BE_Order_Check" targetRef="End_Order_Invalid" />
+    <bpmn:sequenceFlow id="Flow_Gw_Order_Large_User_Order_Approve" name="Yes" sourceRef="Gw_Order_Large" targetRef="User_Order_Approve">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">= orderSummary.total &gt; 1000</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_Gw_Order_Large_Gw_Order_Merge" name="No" sourceRef="Gw_Order_Large" targetRef="Gw_Order_Merge" />
+    <bpmn:sequenceFlow id="Flow_User_Order_Approve_Gw_Order_Approved" sourceRef="User_Order_Approve" targetRef="Gw_Order_Approved" />
+    <bpmn:sequenceFlow id="Flow_Gw_Order_Approved_Gw_Order_Merge" name="Yes" sourceRef="Gw_Order_Approved" targetRef="Gw_Order_Merge">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">= approved = true</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_Gw_Order_Approved_Script_Order_Rejected" name="No" sourceRef="Gw_Order_Approved" targetRef="Script_Order_Rejected" />
+    <bpmn:sequenceFlow id="Flow_Script_Order_Rejected_End_Order_Rejected" sourceRef="Script_Order_Rejected" targetRef="End_Order_Rejected" />
+    <bpmn:sequenceFlow id="Flow_Gw_Order_Merge_Gw_Order_Fork" sourceRef="Gw_Order_Merge" targetRef="Gw_Order_Fork" />
+    <bpmn:sequenceFlow id="Flow_Gw_Order_Fork_Task_Order_Reserve" sourceRef="Gw_Order_Fork" targetRef="Task_Order_Reserve" />
+    <bpmn:sequenceFlow id="Flow_Gw_Order_Fork_Call_Order_Payment" sourceRef="Gw_Order_Fork" targetRef="Call_Order_Payment" />
+    <bpmn:sequenceFlow id="Flow_Task_Order_Reserve_Gw_Order_Reserved" sourceRef="Task_Order_Reserve" targetRef="Gw_Order_Reserved" />
+    <bpmn:sequenceFlow id="Flow_BE_Order_Reserve_Gw_Order_Reserved" sourceRef="BE_Order_Reserve" targetRef="Gw_Order_Reserved" />
+    <bpmn:sequenceFlow id="Flow_Gw_Order_Reserved_Gw_Order_Join" sourceRef="Gw_Order_Reserved" targetRef="Gw_Order_Join" />
+    <bpmn:sequenceFlow id="Flow_Call_Order_Payment_Gw_Order_Join" sourceRef="Call_Order_Payment" targetRef="Gw_Order_Join" />
+    <bpmn:sequenceFlow id="Flow_Gw_Order_Join_Gw_Order_Ready" sourceRef="Gw_Order_Join" targetRef="Gw_Order_Ready" />
+    <bpmn:sequenceFlow id="Flow_Gw_Order_Ready_Task_Order_Confirm" name="Yes" sourceRef="Gw_Order_Ready" targetRef="Task_Order_Confirm">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">= reserveError = null and chargeResponse.success = true</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_Gw_Order_Ready_Task_Order_Undo" name="No" sourceRef="Gw_Order_Ready" targetRef="Task_Order_Undo" />
+    <bpmn:sequenceFlow id="Flow_Task_Order_Confirm_MsgCatch_Order_Delivered" sourceRef="Task_Order_Confirm" targetRef="MsgCatch_Order_Delivered" />
+    <bpmn:sequenceFlow id="Flow_BE_Order_Confirm_MsgCatch_Order_Delivered" sourceRef="BE_Order_Confirm" targetRef="MsgCatch_Order_Delivered" />
+    <bpmn:sequenceFlow id="Flow_MsgCatch_Order_Delivered_End_Order_Delivered" sourceRef="MsgCatch_Order_Delivered" targetRef="End_Order_Delivered" />
+    <bpmn:sequenceFlow id="Flow_Task_Order_Undo_End_Order_Undone" sourceRef="Task_Order_Undo" targetRef="End_Order_Undone" />
+    <bpmn:sequenceFlow id="Flow_BE_Order_Undo_End_Order_UndoRefused" sourceRef="BE_Order_Undo" targetRef="End_Order_UndoRefused" />
+  </bpmn:process>
+  <bpmn:error id="Err_OrderInvalid" name="ORDER_INVALID" errorCode="ORDER_INVALID">
+    <bpmn:documentation>Thrown by order-check with errorCode and errorMessage when the order has no items or a wrong amount.</bpmn:documentation>
+  </bpmn:error>
+  <bpmn:error id="Err_OutOfStock" name="OUT_OF_STOCK" errorCode="OUT_OF_STOCK">
+    <bpmn:documentation>Thrown by item-reserve with errorCode and errorMessage when an item is not there.</bpmn:documentation>
+  </bpmn:error>
+  <bpmn:error id="Err_LetterRefused" name="LETTER_REFUSED" errorCode="LETTER_REFUSED">
+    <bpmn:documentation>Thrown by order-confirm with errorCode and errorMessage when the customer cannot be written to.</bpmn:documentation>
+  </bpmn:error>
+  <bpmn:error id="Err_UndoRefused" name="UNDO_REFUSED" errorCode="UNDO_REFUSED">
+    <bpmn:documentation>Thrown by order-undo with errorCode and errorMessage when the shop does not take the order back.</bpmn:documentation>
+  </bpmn:error>
+  <bpmn:message id="Msg_OrderDelivered" name="order-delivered">
+    <bpmn:documentation>Sent by the courier's system, which knows only the order's id.</bpmn:documentation>
+    <bpmn:extensionElements>
+      <zeebe:subscription correlationKey="= orderRequest.orderId" />
+    </bpmn:extensionElements>
+  </bpmn:message>
+  <bpmndi:BPMNDiagram id="diagram">
+    <bpmndi:BPMNPlane id="plane" bpmnElement="order-fulfilment">
+      <bpmndi:BPMNShape id="Start_Order_di" bpmnElement="Start_Order">
+        <dc:Bounds x="162" y="242" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="135" y="283" width="90" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Order_Check_di" bpmnElement="Task_Order_Check">
+        <dc:Bounds x="260" y="220" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BE_Order_Check_di" bpmnElement="BE_Order_Check">
+        <dc:Bounds x="312" y="282" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="285" y="323" width="90" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Order_Invalid_di" bpmnElement="End_Order_Invalid">
+        <dc:Bounds x="312" y="382" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="285" y="423" width="90" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gw_Order_Large_di" bpmnElement="Gw_Order_Large" isMarkerVisible="true">
+        <dc:Bounds x="415" y="235" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="395" y="203" width="90" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="User_Order_Approve_di" bpmnElement="User_Order_Approve">
+        <dc:Bounds x="520" y="90" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gw_Order_Approved_di" bpmnElement="Gw_Order_Approved" isMarkerVisible="true">
+        <dc:Bounds x="675" y="105" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="655" y="73" width="90" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Script_Order_Rejected_di" bpmnElement="Script_Order_Rejected">
+        <dc:Bounds x="780" y="90" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Order_Rejected_di" bpmnElement="End_Order_Rejected">
+        <dc:Bounds x="932" y="112" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="905" y="153" width="90" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gw_Order_Merge_di" bpmnElement="Gw_Order_Merge" isMarkerVisible="true">
+        <dc:Bounds x="675" y="235" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="655" y="203" width="90" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gw_Order_Fork_di" bpmnElement="Gw_Order_Fork">
+        <dc:Bounds x="775" y="235" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="755" y="203" width="90" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Order_Reserve_di" bpmnElement="Task_Order_Reserve">
+        <dc:Bounds x="1010" y="220" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BE_Order_Reserve_di" bpmnElement="BE_Order_Reserve">
+        <dc:Bounds x="1072" y="282" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1045" y="323" width="90" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gw_Order_Reserved_di" bpmnElement="Gw_Order_Reserved" isMarkerVisible="true">
+        <dc:Bounds x="1175" y="235" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1155" y="203" width="90" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Call_Order_Payment_di" bpmnElement="Call_Order_Payment">
+        <dc:Bounds x="1010" y="390" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gw_Order_Join_di" bpmnElement="Gw_Order_Join">
+        <dc:Bounds x="1275" y="235" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1255" y="203" width="90" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gw_Order_Ready_di" bpmnElement="Gw_Order_Ready" isMarkerVisible="true">
+        <dc:Bounds x="1375" y="235" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1355" y="203" width="90" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Order_Confirm_di" bpmnElement="Task_Order_Confirm">
+        <dc:Bounds x="1480" y="220" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BE_Order_Confirm_di" bpmnElement="BE_Order_Confirm">
+        <dc:Bounds x="1532" y="282" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1505" y="323" width="90" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="MsgCatch_Order_Delivered_di" bpmnElement="MsgCatch_Order_Delivered">
+        <dc:Bounds x="1662" y="242" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1635" y="283" width="90" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Order_Delivered_di" bpmnElement="End_Order_Delivered">
+        <dc:Bounds x="1782" y="242" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1755" y="283" width="90" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Order_Undo_di" bpmnElement="Task_Order_Undo">
+        <dc:Bounds x="1480" y="390" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BE_Order_Undo_di" bpmnElement="BE_Order_Undo">
+        <dc:Bounds x="1532" y="452" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1505" y="493" width="90" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Order_Undone_di" bpmnElement="End_Order_Undone">
+        <dc:Bounds x="1662" y="412" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1635" y="453" width="90" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Order_UndoRefused_di" bpmnElement="End_Order_UndoRefused">
+        <dc:Bounds x="1532" y="542" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1505" y="583" width="90" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Flow_Start_Order_Task_Order_Check_di" bpmnElement="Flow_Start_Order_Task_Order_Check">
+        <di:waypoint x="198" y="260" />
+        <di:waypoint x="260" y="260" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Task_Order_Check_Gw_Order_Large_di" bpmnElement="Flow_Task_Order_Check_Gw_Order_Large">
+        <di:waypoint x="360" y="260" />
+        <di:waypoint x="415" y="260" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_BE_Order_Check_End_Order_Invalid_di" bpmnElement="Flow_BE_Order_Check_End_Order_Invalid">
+        <di:waypoint x="330" y="318" />
+        <di:waypoint x="330" y="382" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Gw_Order_Large_User_Order_Approve_di" bpmnElement="Flow_Gw_Order_Large_User_Order_Approve">
+        <di:waypoint x="440" y="235" />
+        <di:waypoint x="440" y="130" />
+        <di:waypoint x="520" y="130" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="446" y="175" width="18" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Gw_Order_Large_Gw_Order_Merge_di" bpmnElement="Flow_Gw_Order_Large_Gw_Order_Merge">
+        <di:waypoint x="465" y="260" />
+        <di:waypoint x="675" y="260" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="471" y="242" width="18" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_User_Order_Approve_Gw_Order_Approved_di" bpmnElement="Flow_User_Order_Approve_Gw_Order_Approved">
+        <di:waypoint x="620" y="130" />
+        <di:waypoint x="675" y="130" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Gw_Order_Approved_Gw_Order_Merge_di" bpmnElement="Flow_Gw_Order_Approved_Gw_Order_Merge">
+        <di:waypoint x="700" y="155" />
+        <di:waypoint x="700" y="235" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="706" y="188" width="18" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Gw_Order_Approved_Script_Order_Rejected_di" bpmnElement="Flow_Gw_Order_Approved_Script_Order_Rejected">
+        <di:waypoint x="725" y="130" />
+        <di:waypoint x="780" y="130" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="731" y="112" width="18" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Script_Order_Rejected_End_Order_Rejected_di" bpmnElement="Flow_Script_Order_Rejected_End_Order_Rejected">
+        <di:waypoint x="880" y="130" />
+        <di:waypoint x="932" y="130" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Gw_Order_Merge_Gw_Order_Fork_di" bpmnElement="Flow_Gw_Order_Merge_Gw_Order_Fork">
+        <di:waypoint x="725" y="260" />
+        <di:waypoint x="775" y="260" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Gw_Order_Fork_Task_Order_Reserve_di" bpmnElement="Flow_Gw_Order_Fork_Task_Order_Reserve">
+        <di:waypoint x="825" y="260" />
+        <di:waypoint x="1010" y="260" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Gw_Order_Fork_Call_Order_Payment_di" bpmnElement="Flow_Gw_Order_Fork_Call_Order_Payment">
+        <di:waypoint x="800" y="285" />
+        <di:waypoint x="800" y="430" />
+        <di:waypoint x="1010" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Task_Order_Reserve_Gw_Order_Reserved_di" bpmnElement="Flow_Task_Order_Reserve_Gw_Order_Reserved">
+        <di:waypoint x="1110" y="260" />
+        <di:waypoint x="1175" y="260" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_BE_Order_Reserve_Gw_Order_Reserved_di" bpmnElement="Flow_BE_Order_Reserve_Gw_Order_Reserved">
+        <di:waypoint x="1090" y="318" />
+        <di:waypoint x="1090" y="345" />
+        <di:waypoint x="1200" y="345" />
+        <di:waypoint x="1200" y="285" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Gw_Order_Reserved_Gw_Order_Join_di" bpmnElement="Flow_Gw_Order_Reserved_Gw_Order_Join">
+        <di:waypoint x="1225" y="260" />
+        <di:waypoint x="1275" y="260" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Call_Order_Payment_Gw_Order_Join_di" bpmnElement="Flow_Call_Order_Payment_Gw_Order_Join">
+        <di:waypoint x="1110" y="430" />
+        <di:waypoint x="1300" y="430" />
+        <di:waypoint x="1300" y="285" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Gw_Order_Join_Gw_Order_Ready_di" bpmnElement="Flow_Gw_Order_Join_Gw_Order_Ready">
+        <di:waypoint x="1325" y="260" />
+        <di:waypoint x="1375" y="260" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Gw_Order_Ready_Task_Order_Confirm_di" bpmnElement="Flow_Gw_Order_Ready_Task_Order_Confirm">
+        <di:waypoint x="1425" y="260" />
+        <di:waypoint x="1480" y="260" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1431" y="242" width="18" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Gw_Order_Ready_Task_Order_Undo_di" bpmnElement="Flow_Gw_Order_Ready_Task_Order_Undo">
+        <di:waypoint x="1400" y="285" />
+        <di:waypoint x="1400" y="430" />
+        <di:waypoint x="1480" y="430" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1406" y="350" width="18" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Task_Order_Confirm_MsgCatch_Order_Delivered_di" bpmnElement="Flow_Task_Order_Confirm_MsgCatch_Order_Delivered">
+        <di:waypoint x="1580" y="260" />
+        <di:waypoint x="1662" y="260" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_BE_Order_Confirm_MsgCatch_Order_Delivered_di" bpmnElement="Flow_BE_Order_Confirm_MsgCatch_Order_Delivered">
+        <di:waypoint x="1550" y="318" />
+        <di:waypoint x="1550" y="345" />
+        <di:waypoint x="1680" y="345" />
+        <di:waypoint x="1680" y="278" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_MsgCatch_Order_Delivered_End_Order_Delivered_di" bpmnElement="Flow_MsgCatch_Order_Delivered_End_Order_Delivered">
+        <di:waypoint x="1698" y="260" />
+        <di:waypoint x="1782" y="260" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Task_Order_Undo_End_Order_Undone_di" bpmnElement="Flow_Task_Order_Undo_End_Order_Undone">
+        <di:waypoint x="1580" y="430" />
+        <di:waypoint x="1662" y="430" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_BE_Order_Undo_End_Order_UndoRefused_di" bpmnElement="Flow_BE_Order_Undo_End_Order_UndoRefused">
+        <di:waypoint x="1550" y="488" />
+        <di:waypoint x="1550" y="542" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>
