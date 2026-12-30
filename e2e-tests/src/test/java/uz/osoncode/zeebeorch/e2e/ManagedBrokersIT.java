@@ -11,11 +11,11 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.test.util.TestSocketUtils;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.lifecycle.Startables;
 import uz.osoncode.zeebeorch.e2e.conformance.Brokers;
 import uz.osoncode.zeebeorch.orchestrator.support.Orchestrator;
+import uz.osoncode.zeebeorch.orchestrator.support.Ports;
 import uz.osoncode.zeebeorch.orchestrator.support.Scenario;
 
 /** Workers written in the UI get their jobs through the broker that their version names. */
@@ -31,7 +31,7 @@ class ManagedBrokersIT {
         Orchestrator.startWith(settings);
         String token = Orchestrator.admin().createToken("RUNTIME");
         builder = Containers.jsBuilder(token);
-        runtime = Containers.jsRuntime(token, TestSocketUtils.findAvailableTcpPort()).withEnv("KAFKA_URI", Brokers.get("kafka").uri()).withEnv("RABBITMQ_URI", Brokers.get("rabbitmq").uri()).withEnv("ACTIVEMQ_URI", Brokers.get("activemq").uri());
+        runtime = Containers.jsRuntime(token, Ports.free()).withEnv("KAFKA_URI", Brokers.get("kafka").uri()).withEnv("RABBITMQ_URI", Brokers.get("rabbitmq").uri()).withEnv("ACTIVEMQ_URI", Brokers.get("activemq").uri());
         Startables.deepStart(builder, runtime).join();
     }
 

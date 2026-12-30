@@ -14,11 +14,11 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.springframework.test.util.TestSocketUtils;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import tools.jackson.databind.JsonNode;
 import uz.osoncode.zeebeorch.orchestrator.support.Orchestrator;
+import uz.osoncode.zeebeorch.orchestrator.support.Ports;
 import uz.osoncode.zeebeorch.orchestrator.support.Scenario;
 
 /** Workers written in Scala, from the source code to the finished process, with the sandbox as strict as in production. */
@@ -36,10 +36,11 @@ class ScalaWorkerIT {
 
     @BeforeAll
     static void start() {
-        Orchestrator.start();
+        // not the brokers of the test class before
+        Orchestrator.startWith(Map.of());
         String token = Orchestrator.admin().createToken("RUNTIME");
         sandbox = Containers.scalaSandbox(VOLUME);
-        runtime = Containers.scalaRuntime(token, VOLUME, TestSocketUtils.findAvailableTcpPort()).withEnv("EGRESS_OPENED_HOSTS", "localhost").dependsOn(sandbox);
+        runtime = Containers.scalaRuntime(token, VOLUME, Ports.free()).withEnv("EGRESS_OPENED_HOSTS", "localhost").dependsOn(sandbox);
         runtime.start();
     }
 

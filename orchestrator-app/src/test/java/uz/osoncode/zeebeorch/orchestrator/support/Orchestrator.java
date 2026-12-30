@@ -9,7 +9,6 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
-import org.springframework.test.util.TestSocketUtils;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.lifecycle.Startables;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -26,10 +25,8 @@ public final class Orchestrator {
     private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
     private static final GenericContainer<?> REDIS = new GenericContainer<>("redis:8.8.4-alpine").withExposedPorts(6379);
     private static final CamundaEnvironment ENVIRONMENT;
-    /** Linux takes the ports of outgoing connections from here on, so one of them could be gone when the orchestrator starts again. */
-    private static final int FIRST_OUTGOING_PORT = 32_768;
-    private static final int PORT = freePort();
-    private static final int GRPC_PORT = freePort();
+    private static final int PORT = Ports.free();
+    private static final int GRPC_PORT = Ports.free();
     private static ConfigurableApplicationContext context;
     private static Map<String, String> more = Map.of();
 
@@ -90,14 +87,6 @@ public final class Orchestrator {
 
     public static <T> T bean(Class<T> type) {
         return context.getBean(type);
-    }
-
-    private static int freePort() {
-        int port = TestSocketUtils.findAvailableTcpPort();
-        while (port >= FIRST_OUTGOING_PORT) {
-            port = TestSocketUtils.findAvailableTcpPort();
-        }
-        return port;
     }
 
     /** @return its settings, for starting another one beside it. */

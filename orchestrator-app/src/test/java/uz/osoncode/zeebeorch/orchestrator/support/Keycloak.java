@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.text.MessageFormat;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -53,7 +54,7 @@ public final class Keycloak implements AutoCloseable {
      * @return the session cookie of the orchestrator.
      */
     public String signIn(String username) {
-        CookieManager cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
+        CookieManager cookies = new BrowserCookies();
         try (HttpClient browser = HttpClient.newBuilder().cookieHandler(cookies).followRedirects(HttpClient.Redirect.ALWAYS).build()) {
             String page = send(browser, HttpRequest.newBuilder(URI.create(MessageFormat.format("{0}/oauth2/authorization/oidc", Orchestrator.url()))).build()).body();
             Matcher form = FORM.matcher(page);
@@ -98,6 +99,20 @@ public final class Keycloak implements AutoCloseable {
             throw new UncheckedIOException(e);
         } catch (InterruptedException e) {
             throw new IllegalStateException(e);
+        }
+    }
+
+    /** On localhost Keycloak's cookies are marked secure. Browsers send them there without TLS too, Java's client does not. */
+    private static final class BrowserCookies extends CookieManager {
+
+        BrowserCookies() {
+            super(null, CookiePolicy.ACCEPT_ALL);
+        }
+
+        @Override
+        public void put(URI uri, Map<String, List<String>> headers) throws IOException {
+            super.put(uri, headers);
+            getCookieStore().getCookies().forEach(cookie -> cookie.setSecure(false));
         }
     }
 }

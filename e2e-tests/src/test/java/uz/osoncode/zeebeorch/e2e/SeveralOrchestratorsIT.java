@@ -36,7 +36,8 @@ class SeveralOrchestratorsIT {
 
     @BeforeAll
     static void start() {
-        Orchestrator.start();
+        // not the brokers of the test class before
+        Orchestrator.startWith(Map.of());
         client = ZeebeOrch.builder().url(Orchestrator.url()).token(Orchestrator.admin().createToken("WORKER")).broker("redis", Orchestrator.redisUri()).build();
     }
 

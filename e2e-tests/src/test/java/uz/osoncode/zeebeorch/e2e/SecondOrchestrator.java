@@ -11,23 +11,23 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
-import org.springframework.test.util.TestSocketUtils;
 import org.springframework.web.client.RestClient;
 import uz.osoncode.zeebeorch.orchestrator.support.Api;
 import uz.osoncode.zeebeorch.orchestrator.support.Orchestrator;
+import uz.osoncode.zeebeorch.orchestrator.support.Ports;
 
 /** Another orchestrator with the same database, brokers and Camunda. It runs from the shipped JAR, so it can be killed like a server that loses power. */
 final class SecondOrchestrator implements AutoCloseable {
 
     private static final Path JARS = Path.of("..", "orchestrator-app", "target");
 
-    private final int port = TestSocketUtils.findAvailableTcpPort();
-    private final int managementPort = TestSocketUtils.findAvailableTcpPort();
+    private final int port = Ports.free();
+    private final int managementPort = Ports.free();
     private final Process process;
 
     SecondOrchestrator() {
         Map<String, String> settings = new HashMap<>(Orchestrator.settings());
-        settings.putAll(Map.of("server.port", String.valueOf(port), "management.server.port", String.valueOf(managementPort), "spring.grpc.server.port", String.valueOf(TestSocketUtils.findAvailableTcpPort())));
+        settings.putAll(Map.of("server.port", String.valueOf(port), "management.server.port", String.valueOf(managementPort), "spring.grpc.server.port", String.valueOf(Ports.free())));
         List<String> command = Stream.concat(Stream.of("java", "-jar", jar().toString()), Stream.of(Orchestrator.arguments(settings))).toList();
         try {
             process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(new File("target/second-orchestrator.log")).start();

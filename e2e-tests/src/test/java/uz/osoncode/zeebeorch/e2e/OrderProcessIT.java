@@ -22,7 +22,6 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.springframework.test.util.TestSocketUtils;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.lifecycle.Startables;
@@ -30,6 +29,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import uz.osoncode.zeebeorch.e2e.conformance.Brokers;
 import uz.osoncode.zeebeorch.orchestrator.support.Orchestrator;
+import uz.osoncode.zeebeorch.orchestrator.support.Ports;
 
 /**
  * The process of {@code examples/order} with its own files: a user task, parallel branches, a list of items, a called process, error events and a message.
@@ -39,7 +39,7 @@ class OrderProcessIT {
 
     private static final Duration SOON = Duration.ofSeconds(60);
     private static final String VOLUME = MessageFormat.format("zeebe-orch-e2e-{0}", UUID.randomUUID());
-    private static final int SHOP_PORT = TestSocketUtils.findAvailableTcpPort();
+    private static final int SHOP_PORT = Ports.free();
     private static final List<Map<String, Object>> SMALL = List.of(item("pen", 20, 2), item("paper", 15, 3));
 
     private static List<GenericContainer<?>> programs;
@@ -55,8 +55,8 @@ class OrderProcessIT {
         deployProcesses();
         String token = Orchestrator.admin().createToken("RUNTIME");
         GenericContainer<?> sandbox = Containers.scalaSandbox(VOLUME);
-        programs = List.of(Containers.jsBuilder(token), Containers.jsRuntime(token, TestSocketUtils.findAvailableTcpPort()).withEnv(Map.of("REDIS_URI", "", "KAFKA_URI", kafka.uri())),
-                Containers.scalaRuntime(token, VOLUME, TestSocketUtils.findAvailableTcpPort()).withEnv(Map.of("REDIS_URI", "", "RABBITMQ_URI", rabbitMq.uri())).dependsOn(sandbox), sandbox, Containers.orderShop(SHOP_PORT),
+        programs = List.of(Containers.jsBuilder(token), Containers.jsRuntime(token, Ports.free()).withEnv(Map.of("REDIS_URI", "", "KAFKA_URI", kafka.uri())),
+                Containers.scalaRuntime(token, VOLUME, Ports.free()).withEnv(Map.of("REDIS_URI", "", "RABBITMQ_URI", rabbitMq.uri())).dependsOn(sandbox), sandbox, Containers.orderShop(SHOP_PORT),
                 Containers.orderWorkers().withEnv(Map.of("SHOP_URL", MessageFormat.format("http://127.0.0.1:{0}", String.valueOf(SHOP_PORT)), "ZEEBE_ORCH_URL", Orchestrator.url(), "ZEEBE_ORCH_TOKEN", Orchestrator.admin().createToken("WORKER"),
                         "BROKER", "activemq", "BROKER_URI", activeMq.more().get("BROKER_STOMP_URI"))));
         Startables.deepStart(programs).join();
