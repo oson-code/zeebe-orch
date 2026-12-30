@@ -68,7 +68,7 @@ public class FlowMetrics {
     }
 
     private Stream<MultiGauge.Row<Number>> lagOf(PoolState pool) {
-        OptionalLong waiting = brokers.get(pool.transport()).lag(new Destination(pool.destination(), pool.consumerGroup())).waiting();
+        OptionalLong waiting = brokers.waiting(pool.transport(), new Destination(pool.destination(), pool.consumerGroup()));
         return waiting.isPresent() ? Stream.of(MultiGauge.Row.of(tags(pool), waiting.getAsLong())) : Stream.empty();
     }
 

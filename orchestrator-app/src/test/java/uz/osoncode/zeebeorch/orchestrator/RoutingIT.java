@@ -1,6 +1,7 @@
 package uz.osoncode.zeebeorch.orchestrator;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 
@@ -10,9 +11,14 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.JsonNode;
+import uz.osoncode.zeebeorch.orchestrator.feature.dispatch.service.CanaryGuard;
+import uz.osoncode.zeebeorch.orchestrator.feature.dispatch.service.FlowMetrics;
+import uz.osoncode.zeebeorch.orchestrator.feature.route.api.RouteApi;
 import uz.osoncode.zeebeorch.orchestrator.support.Api;
 import uz.osoncode.zeebeorch.orchestrator.support.Orchestrator;
 import uz.osoncode.zeebeorch.orchestrator.support.Scenario;
@@ -98,10 +104,7 @@ class RoutingIT {
     void shouldTakeTheCanaryOutOfTraffic_whenItsJobsFail() throws Exception {
         Scenario scenario = new Scenario();
         try (TestWorker stable = worker(scenario, "a", Map.of()); TestWorker canary = worker(scenario, "b", canary(scenario))) {
-            JsonNode route = scenario.route();
-            String id = route.get("id").asString();
-            assertThat(admin.put(MessageFormat.format("/v1/routes/{0}/guardrail", id), Map.of("enabled", true, "windowSeconds", 300, "minSamples", 5, "maxErrorBp", 1000, "maxFailBp", 1000,
-                    "maxLeaseTimeoutBp", 1000, "maxBrokerLag", 1000)).status()).isEqualTo(204);
+            guard(scenario.route());
             setWeights(scenario.route(), Map.of(stable.poolId(), 1, canary.poolId(), 9_999));
             for (int i = 0; i < 8; i++) {
                 scenario.start(Map.of());
@@ -115,6 +118,19 @@ class RoutingIT {
             await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> assertThat(weights(scenario.route())).containsEntry(canary.poolId(), 0).containsEntry(stable.poolId(), 10_000));
             scenario.start(Map.of());
             assertThat(stable.next()).isNotNull();
+        }
+    }
+
+    @Test
+    void shouldGoOnMeasuringAndGuarding_whenABrokerIsNoLongerConfigured() {
+        Scenario scenario = new Scenario();
+        try (TestWorker stable = worker(scenario, "a", Map.of()); TestWorker canary = worker(scenario, "b", canary(scenario))) {
+            guard(scenario.route());
+            setWeights(scenario.route(), Map.of(stable.poolId(), 5_000, canary.poolId(), 5_000));
+            moveToARemovedBroker(UUID.fromString(canary.poolId()));
+
+            assertThatCode(() -> Orchestrator.bean(FlowMetrics.class).refresh()).doesNotThrowAnyException();
+            assertThatCode(() -> Orchestrator.bean(CanaryGuard.class).check()).doesNotThrowAnyException();
         }
     }
 
@@ -199,6 +215,19 @@ class RoutingIT {
 
     private static String name(Scenario scenario, String suffix) {
         return MessageFormat.format("{0}-{1}", scenario.jobType(), suffix);
+    }
+
+    private void guard(JsonNode route) {
+        Map<String, Object> limits = Map.of("enabled", true, "windowSeconds", 300, "minSamples", 5, "maxErrorBp", 1000, "maxFailBp", 1000, "maxLeaseTimeoutBp", 1000, "maxBrokerLag", 1000);
+        assertThat(admin.put(MessageFormat.format("/v1/routes/{0}/guardrail", route.get("id").asString()), limits).status()).isEqualTo(204);
+    }
+
+    /** What is left when someone takes a broker out of the settings while a pool still uses it. */
+    private static void moveToARemovedBroker(UUID pool) {
+        Orchestrator.bean(JdbcClient.class).sql("UPDATE worker_pool SET transport = 'kafka' WHERE id = ?").params(pool).update();
+        RouteApi routes = Orchestrator.bean(RouteApi.class);
+        routes.poolChanged(pool);
+        await().until(() -> routes.current().pools().get(pool).transport().equals("kafka"));
     }
 
     private void setWeights(JsonNode route, Map<String, Integer> weights) {

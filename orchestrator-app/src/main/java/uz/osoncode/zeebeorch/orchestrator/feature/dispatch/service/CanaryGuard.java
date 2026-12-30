@@ -111,7 +111,7 @@ public class CanaryGuard {
     }
 
     private long lag(PoolState pool) {
-        return brokers.get(pool.transport()).lag(new Destination(pool.destination(), pool.consumerGroup())).waiting().orElseGet(() -> ledger.countUnclaimed(pool.id()));
+        return brokers.waiting(pool.transport(), new Destination(pool.destination(), pool.consumerGroup())).orElseGet(() -> ledger.countUnclaimed(pool.id()));
     }
 
     /** How a canary does at the moment. */
